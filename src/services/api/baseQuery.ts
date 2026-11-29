@@ -18,6 +18,8 @@ const rawFetch = fetchBaseQuery({
   timeout: apiConfig.timeout,
   prepareHeaders: (headers, { getState }) => {
     headers.set("Accept", "application/json");
+    // Required by the proxy's cross-site check (src/lib/server/backend.ts).
+    headers.set("X-Requested-With", "XMLHttpRequest");
     // Agency/institution context for multi-institution backends (forwarded by the proxy).
     const institutionId = (getState() as { ui?: { institutionId?: string } }).ui?.institutionId;
     if (institutionId) headers.set("X-Institution-Id", institutionId);

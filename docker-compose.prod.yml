@@ -9,6 +9,7 @@ services:
         # Inlined into the browser bundle at BUILD time; rebuild after changing them.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/backend}
         NEXT_PUBLIC_API_MODE: ${NEXT_PUBLIC_API_MODE:-mock}
+        NEXT_PUBLIC_API_REAL_RESOURCES: ${NEXT_PUBLIC_API_REAL_RESOURCES:-}
         NEXT_PUBLIC_API_TIMEOUT: ${NEXT_PUBLIC_API_TIMEOUT:-15000}
     ports:
       # Bind to 127.0.0.1 when a reverse proxy on the same host terminates TLS.
