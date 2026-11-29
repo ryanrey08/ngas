@@ -15,7 +15,8 @@ export const apiClient: AxiosInstance = axios.create({
   baseURL: env.apiBaseUrl,
   timeout: env.apiTimeout,
   withCredentials: true,
-  headers: { Accept: "application/json" },
+  // X-Requested-With is required by the proxy's cross-site check (src/lib/server/backend.ts).
+  headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
 });
 
 type UnauthorizedHandler = () => void;

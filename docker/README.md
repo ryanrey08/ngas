@@ -231,6 +231,9 @@ server, so nothing is built there. `.github/workflows/deploy.yml`:
    `package-lock.json` changes. `NEXT_PUBLIC_*` values come from repository
    variables (Settings → Secrets and variables → Actions → **Variables**);
    unset ones use the `docker-compose.prod.yml` defaults.
+   `NEXT_PUBLIC_API_REAL_RESOURCES` (e.g. `users,roles,permissions`) sends
+   those parts to the real backend while the rest stays on demo data;
+   sign-in is always real.
 3. **deploy**: connects over SSH and sends `deploy <commit>` plus a
    short-lived, read-only registry token. Nothing else is sent.
 
