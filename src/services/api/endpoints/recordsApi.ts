@@ -1,6 +1,7 @@
 import type { Row } from "@/features/modules/types";
 import { api } from "../baseApi";
-import { journalEntryEffects, recordListTag, recordSummaryTag, recordTag, relatedTags, type Tag } from "../apiTags";
+import { LEDGER_EFFECTS, POSTING_ACTIONS, recordListTag, recordSummaryTag, recordTag, relatedTags, type Tag } from "../apiTags";
+import type { ResourceKey } from "../resources";
 import { toQueryParams, type Envelope, type HistoryEntry, type ListParams, type Paginated } from "../apiTypes";
 
 /**
@@ -10,7 +11,7 @@ import { toQueryParams, type Envelope, type HistoryEntry, type ListParams, type 
 export type RecordRow = Row & { id: string };
 
 export interface RecordQuery extends ListParams {
-  resource: string;
+  resource: ResourceKey;
 }
 
 export interface RecordDetail {
@@ -18,7 +19,7 @@ export interface RecordDetail {
   history: HistoryEntry[];
 }
 
-const affected = (resource: string, id?: string): Tag[] => [
+const affected = (resource: ResourceKey, id?: string): Tag[] => [
   ...(id ? [recordTag(resource, id)] : []),
   recordListTag(resource),
   ...relatedTags(resource),
@@ -33,13 +34,13 @@ export const recordsApi = api.injectEndpoints({
       providesTags: (r, _e, { resource }) => [...(r?.data ?? []).map((row) => recordTag(resource, row.id)), recordListTag(resource)],
     }),
     /** `GET /<resource>/summary` — the KPI tiles above a list (computed server-side over all rows). */
-    getRecordSummary: build.query<Record<string, number>, string>({
+    getRecordSummary: build.query<Record<string, number | string>, ResourceKey>({
       query: (resource) => `/${resource}/summary`,
-      transformResponse: (r: Envelope<Record<string, number>>) => r.data,
+      transformResponse: (r: Envelope<Record<string, number | string>>) => r.data,
       providesTags: (_r, _e, resource) => [recordSummaryTag(resource)],
     }),
     /** `GET /<resource>/{id}` — one record plus its status history. */
-    getRecord: build.query<RecordDetail, { resource: string; id: string }>({
+    getRecord: build.query<RecordDetail, { resource: ResourceKey; id: string }>({
       query: ({ resource, id }) => `/${resource}/${id}`,
       providesTags: (_r, _e, { resource, id }) => [recordTag(resource, id)],
     }),
@@ -50,55 +51,31 @@ export const recordsApi = api.injectEndpoints({
       keepUnusedDataFor: 0,
     }),
     /** `POST /<resource>` */
-    createRecord: build.mutation<RecordRow, { resource: string; values: Record<string, string> }>({
+    createRecord: build.mutation<RecordRow, { resource: ResourceKey; values: Record<string, string> }>({
       query: ({ resource, values }) => ({ url: `/${resource}`, method: "POST", body: values }),
       transformResponse: (r: Envelope<RecordRow>) => r.data,
       invalidatesTags: (r, _e, { resource }) => (r ? affected(resource) : []),
     }),
     /** `PATCH /<resource>/{id}` */
-    updateRecord: build.mutation<RecordRow, { resource: string; id: string; values: Record<string, string> }>({
+    updateRecord: build.mutation<RecordRow, { resource: ResourceKey; id: string; values: Record<string, string> }>({
       query: ({ resource, id, values }) => ({ url: `/${resource}/${id}`, method: "PATCH", body: values }),
       transformResponse: (r: Envelope<RecordRow>) => r.data,
       invalidatesTags: (r, _e, { resource, id }) => (r ? affected(resource, id) : []),
     }),
     /**
      * `POST /<resource>/{id}/{action}` — workflow transition (approve, reject, post, release…).
-     * The new status is applied optimistically to every cached page of the resource and rolled
-     * back if the server refuses; then the lists, tiles and linked screens refetch.
+     * Not optimistic: financial status changes appear only after the server accepts them. Then the
+     * list, its tiles and linked screens refetch; posting actions also refresh ledgers and reports.
      */
-    transitionRecord: build.mutation<RecordRow, { resource: string; id: string; action: string; to: string; remarks?: string }>({
+    transitionRecord: build.mutation<RecordRow, { resource: ResourceKey; id: string; action: string; to?: string; remarks?: string }>({
       query: ({ resource, id, action, remarks }) => ({ url: `/${resource}/${id}/${action}`, method: "POST", body: { remarks } }),
       transformResponse: (r: Envelope<RecordRow>) => r.data,
-      async onQueryStarted({ resource, id, to }, { dispatch, getState, queryFulfilled }) {
-        const patches = recordsApi.util
-          .selectCachedArgsForQuery(getState(), "getRecords")
-          .filter((a) => a.resource === resource)
-          .map((args) =>
-            dispatch(
-              recordsApi.util.updateQueryData("getRecords", args, (draft) => {
-                const row = draft?.data?.find((x) => x.id === id);
-                if (row && to) row.status = to;
-              }),
-            ),
-          );
-        try {
-          await queryFulfilled;
-        } catch {
-          patches.forEach((p) => p.undo());
-        }
-      },
-      invalidatesTags: (r, _e, { resource, id }) => (r ? affected(resource, id) : []),
+      invalidatesTags: (r, _e, { resource, id, action }) => (r ? [...affected(resource, id), ...(POSTING_ACTIONS.has(action) ? LEDGER_EFFECTS : [])] : []),
     }),
     /** `DELETE /<resource>/{id}` (drafts only). */
-    deleteRecord: build.mutation<void, { resource: string; id: string }>({
+    deleteRecord: build.mutation<void, { resource: ResourceKey; id: string }>({
       query: ({ resource, id }) => ({ url: `/${resource}/${id}`, method: "DELETE" }),
       invalidatesTags: (_r, e, { resource, id }) => (e ? [] : affected(resource, id)),
-    }),
-    /** `POST /double-entry/auto-journal/generate` — drafts journal entries from the active rules. */
-    generateAutoJournal: build.mutation<{ generated: number; entries: Array<{ id: string; transactionNo: string }> }, void>({
-      query: () => ({ url: "/double-entry/auto-journal/generate", method: "POST" }),
-      transformResponse: (r: Envelope<{ generated: number; entries: Array<{ id: string; transactionNo: string }> }>) => r.data,
-      invalidatesTags: (r) => (r ? [...journalEntryEffects("General Journal (GJ)"), recordListTag("double-entry/auto-journal")] : []),
     }),
   }),
 });
@@ -112,5 +89,7 @@ export const {
   useUpdateRecordMutation,
   useTransitionRecordMutation,
   useDeleteRecordMutation,
-  useGenerateAutoJournalMutation,
 } = recordsApi;
+
+/** @deprecated moved to journalApi; re-exported so existing imports keep working. */
+export { useGenerateAutoJournalMutation } from "./journalApi";

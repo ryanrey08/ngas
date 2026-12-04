@@ -1,3 +1,5 @@
+import type { Money } from "@/lib/money";
+
 export type ReportCategory =
   | "Financial Statements"
   | "Budgetary Reports"
@@ -16,11 +18,12 @@ export interface ReportDef {
   favorite?: boolean;
 }
 
+/** Amounts are decimal strings from the API ("12500.00"); numbers are accepted from older fixtures. Display only. */
 export interface GeneratedReportLine {
   label: string;
-  amount?: number;
-  debit?: number;
-  credit?: number;
+  amount?: Money | number;
+  debit?: Money | number;
+  credit?: Money | number;
   level: 0 | 1 | 2;
   total?: boolean;
 }

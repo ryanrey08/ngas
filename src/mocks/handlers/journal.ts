@@ -1,6 +1,7 @@
 import type { Account, AccountInput } from "@/features/coa/types";
 import { entryTotal, type JournalEntry, type JournalEntryInput } from "@/features/journal/types";
 import { bookOfJournalType } from "@/services/api/apiTags";
+import { fromCentavos, isMoney, sumCentavos, toCentavos, toMoney } from "@/lib/money";
 import { db, logActivity, nextId, nowIso, pushHistory, todayIso, type MockRow } from "../database/db";
 import { applyQuery, body, conflict, created, listParams, notFound, paginate, validationError, type Router } from "./http";
 
@@ -35,7 +36,11 @@ function validateEntry(input: Partial<JournalEntryInput>) {
   const postable = new Set(db.accounts.filter((a) => a.postable && a.status === "Active").map((a) => a.uacs));
   lines.forEach((l, i) => {
     if (!postable.has(l.accountCode)) errors[`lines.${i}.accountCode`] = "Account is not active or not postable";
-    if ((l.debit > 0) === (l.credit > 0)) errors[`lines.${i}.debit`] = "Enter either a debit or a credit";
+    if (!isMoney(l.debit) || !isMoney(l.credit)) {
+      errors[`lines.${i}.debit`] = "Amounts must be decimal strings, e.g. \"1250.00\"";
+      return;
+    }
+    if ((toCentavos(l.debit) > 0) === (toCentavos(l.credit) > 0)) errors[`lines.${i}.debit`] = "Enter either a debit or a credit";
   });
   const dup = db.journalEntries.some((e) => e.referenceNo.toLowerCase() === input.referenceNo?.trim().toLowerCase() && e.journalType === input.journalType && e.status !== "Reversed");
   if (input.referenceNo && dup) errors.referenceNo = `Reference no. ${input.referenceNo} is already used for this journal type`;
@@ -43,9 +48,9 @@ function validateEntry(input: Partial<JournalEntryInput>) {
 }
 
 function assertBalanced(lines: JournalEntry["lines"]) {
-  const debit = lines.reduce((s, l) => s + l.debit, 0);
-  const credit = lines.reduce((s, l) => s + l.credit, 0);
-  if (debit <= 0 || Math.abs(debit - credit) > 0.005) {
+  const debit = sumCentavos(lines, (l) => l.debit);
+  const credit = sumCentavos(lines, (l) => l.credit);
+  if (debit <= 0 || debit !== credit) {
     throw validationError({ lines: "Entry is not balanced: total debits must equal total credits before posting." });
   }
 }
@@ -64,8 +69,9 @@ function recordInBooks(e: JournalEntry) {
   const gl = db.records["journals/gl"];
   const cash = e.lines.find((l) => l.accountCode === "1010202024");
   if (cash) {
-    const last = Number(gl.at(-1)?.balance ?? 0);
-    gl.push({ id: `journals-gl-${e.id}`, date: e.date, ref: e.transactionNo, account: "1010202024 – Cash in Bank – LBP", particulars: e.description, debit: cash.debit, credit: cash.credit, balance: last + cash.debit - cash.credit });
+    const last = toCentavos((gl.at(-1)?.balance as string | number | undefined) ?? 0);
+    const balance = fromCentavos(last + toCentavos(cash.debit) - toCentavos(cash.credit));
+    gl.push({ id: `journals-gl-${e.id}`, date: e.date, ref: e.transactionNo, account: "1010202024 – Cash in Bank – LBP", particulars: e.description, debit: cash.debit, credit: cash.credit, balance });
   }
 }
 
@@ -86,13 +92,24 @@ export function registerJournalHandlers(r: Router) {
     return paginate(rows, p);
   });
 
+  r.on("GET", "journal-entries/export", (req) => {
+    const p = listParams(req);
+    const kind = p.filters?.kind;
+    const rows = applyQuery(
+      db.journalEntries.filter((e) => !kind || e.kind === kind),
+      { ...p, filters: { ...p.filters, kind: undefined } },
+      { searchKeys: ["transactionNo", "referenceNo", "description"], dateKey: "date", filterKeys: { journal_type: "journalType" } },
+    );
+    return { data: rows };
+  });
+
   r.on("GET", "journal-entries/:id", (req) => ({ data: findEntry(req.params.id) }));
 
   r.on("POST", "journal-entries", (req) => {
     const input = body<JournalEntryInput>(req);
     validateEntry(input);
     const titleOf = (code: string) => db.accounts.find((a) => a.uacs === code)?.title ?? "";
-    const lines = input.lines.map((l) => ({ ...l, accountTitle: l.accountTitle || titleOf(l.accountCode) }));
+    const lines = input.lines.map((l) => ({ ...l, debit: toMoney(l.debit), credit: toMoney(l.credit), accountTitle: l.accountTitle || titleOf(l.accountCode) }));
     if (input.status === "Posted") assertBalanced(lines);
     const now = nowIso();
     const entry: JournalEntry = {

@@ -11,20 +11,21 @@ import { SectionCard } from "@/components/ui/SectionCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ENTRY_FORM_ID } from "@/features/modules/components/TabActions";
 import { usePermission } from "@/hooks/usePermission";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { formatMoney, fromCentavos, sumCentavos, tryCentavos } from "@/lib/money";
+import { cn, formatDate } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { showToast } from "@/store/slices/uiSlice";
 import { errorMessage, fieldErrors } from "@/services/api/errors";
 import { useGetAccountsQuery } from "@/services/api/endpoints/coaApi";
 import { SAVE_ENTRY_KEY, useCreateJournalEntryMutation } from "@/services/api/endpoints/journalApi";
-import { journalEntrySchema, type JournalEntryFormValues } from "../schemas";
+import { journalEntrySchema, postableJournalEntrySchema, type JournalEntryFormInput, type JournalEntryFormValues } from "../schemas";
 import { ACCRUAL_TYPES, DEPARTMENTS, JOURNAL_TYPES, PROJECT_CODES, type JournalKind } from "../types";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-const blankLine = (department = "") => ({ accountCode: "", department, debit: 0, credit: 0, remarks: "" });
+const blankLine = (department = "") => ({ accountCode: "", department, debit: "", credit: "", remarks: "" });
 
-function defaults(kind: JournalKind): JournalEntryFormValues {
+function defaults(kind: JournalKind): JournalEntryFormInput {
   return {
     date: today(),
     journalType: kind === "accrual" ? ACCRUAL_TYPES[0] : JOURNAL_TYPES[0],
@@ -36,7 +37,8 @@ function defaults(kind: JournalKind): JournalEntryFormValues {
   };
 }
 
-const num = { setValueAs: (v: unknown) => (v === "" || v === null || v === undefined ? 0 : Number(v)) };
+/** Live total of what is typed so far; unparseable cells count as 0 until the schema flags them. */
+const liveCentavos = (v: string | undefined) => tryCentavos((v ?? "").replace(/\.$/, "")) ?? 0;
 
 export function JournalEntryForm({ kind }: { kind: JournalKind }) {
   const dispatch = useAppDispatch();
@@ -61,23 +63,28 @@ export function JournalEntryForm({ kind }: { kind: JournalKind }) {
     reset,
     setError,
     formState: { errors },
-  } = useForm<JournalEntryFormValues>({ resolver: zodResolver(journalEntrySchema), defaultValues: defaults(kind) });
+  } = useForm<JournalEntryFormInput, unknown, JournalEntryFormValues>({ resolver: zodResolver(journalEntrySchema), defaultValues: defaults(kind) });
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const lines = useWatch({ control, name: "lines" });
   const description = useWatch({ control, name: "description" }) ?? "";
   const headerDept = useWatch({ control, name: "department" });
 
-  const totalDebit = lines.reduce((s, l) => s + (Number(l?.debit) || 0), 0);
-  const totalCredit = lines.reduce((s, l) => s + (Number(l?.credit) || 0), 0);
-  const balanced = totalDebit > 0 && Math.abs(totalDebit - totalCredit) < 0.005;
+  // Integer centavos: exact, so "Balanced" never depends on float rounding.
+  const totalDebit = sumCentavos(lines, (l) => liveCentavos(l?.debit));
+  const totalCredit = sumCentavos(lines, (l) => liveCentavos(l?.credit));
+  const balanced = totalDebit > 0 && totalDebit === totalCredit;
 
   const onValid = async (values: JournalEntryFormValues, event?: BaseSyntheticEvent) => {
     if (submitting) return; // no duplicate submissions
     const submitter = (event?.nativeEvent as SubmitEvent | undefined)?.submitter;
     const post = submitter?.getAttribute("value") === "post";
-    if (post && !balanced) {
-      setBalanceError("Total debits must equal total credits before posting.");
-      return;
+    if (post) {
+      // Debit = credit check (same rule the server enforces on post).
+      const check = postableJournalEntrySchema.safeParse(values);
+      if (!check.success) {
+        setBalanceError(check.error.issues.find((i) => i.path[0] === "lines")?.message ?? "Total debits must equal total credits before posting.");
+        return;
+      }
     }
     setBalanceError(null);
     const res = await createEntry({
@@ -91,7 +98,7 @@ export function JournalEntryForm({ kind }: { kind: JournalKind }) {
         showToast({
           variant: "success",
           title: post ? "Entry posted to the books" : "Draft saved",
-          description: `${res.data.transactionNo} · ${formatCurrency(totalDebit)}`,
+          description: `${res.data.transactionNo} · ${formatMoney(fromCentavos(totalDebit))}`,
         }),
       );
       reset(defaults(kind));
@@ -264,11 +271,12 @@ export function JournalEntryForm({ kind }: { kind: JournalKind }) {
                       </select>
                     </td>
                     <td className="px-2 py-2">
-                      <input type="number" step="0.01" min="0" aria-label={`Debit, line ${i + 1}`} aria-invalid={lineErr?.debit ? true : undefined} className={cn(cell, "text-right tabular-nums", lineErr?.debit ? "border-brand-600" : "border-neutral-300")} {...register(`lines.${i}.debit`, num)} />
+                      <input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" aria-label={`Debit, line ${i + 1}`} aria-invalid={lineErr?.debit ? true : undefined} className={cn(cell, "text-right tabular-nums", lineErr?.debit ? "border-brand-600" : "border-neutral-300")} {...register(`lines.${i}.debit`)} />
                       {lineErr?.debit && <p className="mt-0.5 text-[0.65rem] text-brand-700">{lineErr.debit.message}</p>}
                     </td>
                     <td className="px-2 py-2">
-                      <input type="number" step="0.01" min="0" aria-label={`Credit, line ${i + 1}`} className={cn(cell, "text-right tabular-nums border-neutral-300")} {...register(`lines.${i}.credit`, num)} />
+                      <input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" aria-label={`Credit, line ${i + 1}`} aria-invalid={lineErr?.credit ? true : undefined} className={cn(cell, "text-right tabular-nums", lineErr?.credit ? "border-brand-600" : "border-neutral-300")} {...register(`lines.${i}.credit`)} />
+                      {lineErr?.credit && <p className="mt-0.5 text-[0.65rem] text-brand-700">{lineErr.credit.message}</p>}
                     </td>
                     <td className="px-2 py-2">
                       <input type="text" aria-label={`Remarks, line ${i + 1}`} className={cn(cell, "border-neutral-300")} {...register(`lines.${i}.remarks`)} />
@@ -282,10 +290,10 @@ export function JournalEntryForm({ kind }: { kind: JournalKind }) {
         <div className="flex flex-col items-stretch gap-3 border-t border-neutral-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-end">
           <span className="text-sm font-bold text-ink-900 sm:mr-2">Total</span>
           <span className="rounded-md bg-neutral-100 px-4 py-1.5 text-right text-sm font-bold tabular-nums" aria-label="Total debit">
-            {formatCurrency(totalDebit)}
+            {formatMoney(fromCentavos(totalDebit))}
           </span>
           <span className="rounded-md bg-neutral-100 px-4 py-1.5 text-right text-sm font-bold tabular-nums" aria-label="Total credit">
-            {formatCurrency(totalCredit)}
+            {formatMoney(fromCentavos(totalCredit))}
           </span>
           <span
             role="status"

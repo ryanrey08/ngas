@@ -1,6 +1,7 @@
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
-import { entryTotal, type JournalEntry } from "../types";
+import { entryCreditTotal, entryTotal, type JournalEntry } from "../types";
+import { toCentavos } from "@/lib/money";
 
 export function EntryInfoList({ entry }: { entry: JournalEntry }) {
   const rows: Array<[string, React.ReactNode]> = [
@@ -48,8 +49,8 @@ export function EntryLinesTable({ entry, className }: { entry: Pick<JournalEntry
               <td className="px-3 py-2">{i + 1}</td>
               <td className="px-3 py-2 font-mono">{l.accountCode}</td>
               <td className="px-3 py-2">{l.accountTitle}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{l.debit ? formatCurrency(l.debit).replace("₱", "") : "–"}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{l.credit ? formatCurrency(l.credit).replace("₱", "") : "–"}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{toCentavos(l.debit) ? formatCurrency(l.debit).replace("₱", "") : "–"}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{toCentavos(l.credit) ? formatCurrency(l.credit).replace("₱", "") : "–"}</td>
               <td className="px-3 py-2 text-neutral-600">{l.remarks}</td>
             </tr>
           ))}
@@ -58,7 +59,7 @@ export function EntryLinesTable({ entry, className }: { entry: Pick<JournalEntry
           <tr className="bg-brand-50 font-bold text-ink-900">
             <td colSpan={3} className="px-3 py-2 text-right">Total</td>
             <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(total)}</td>
-            <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(entry.lines.reduce((s, l) => s + l.credit, 0))}</td>
+            <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(entryCreditTotal(entry))}</td>
             <td />
           </tr>
         </tfoot>

@@ -12,7 +12,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { usePageCommand } from "@/hooks/usePageCommand";
 import { downloadCsv, formatCompactCurrency, formatCurrency, formatDate } from "@/lib/utils";
 import { errorMessage } from "@/services/api/errors";
-import { useGetPayablesOverviewQuery } from "@/services/api/endpoints/dashboardApi";
+import { useGetPayablesOverviewQuery } from "@/services/api/endpoints/payablesApi";
 
 const QUICK = [
   { label: "Create AP Invoice", href: "/payables/invoices", icon: FilePlus2 },

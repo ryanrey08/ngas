@@ -1,3 +1,5 @@
+import { sumMoney, type Money } from "@/lib/money";
+
 export const JOURNAL_TYPES = [
   "General Journal (GJ)",
   "Cash Receipts (CRJ)",
@@ -25,8 +27,10 @@ export interface JournalLine {
   accountCode: string;
   accountTitle: string;
   department: string;
-  debit: number;
-  credit: number;
+  /** Decimal string, e.g. "12500.00". "0.00" when the line is a credit. */
+  debit: Money;
+  /** Decimal string, e.g. "12500.00". "0.00" when the line is a debit. */
+  credit: Money;
   remarks: string;
 }
 
@@ -51,4 +55,8 @@ export interface JournalEntry {
 
 export type JournalEntryInput = Omit<JournalEntry, "id" | "transactionNo" | "createdBy" | "createdAt" | "postedBy" | "postedAt">;
 
-export const entryTotal = (e: Pick<JournalEntry, "lines">) => e.lines.reduce((s, l) => s + l.debit, 0);
+/** Total debits of an entry, summed exactly in centavos. */
+export const entryTotal = (e: Pick<JournalEntry, "lines">): Money => sumMoney(e.lines, (l) => l.debit);
+
+/** Total credits of an entry, summed exactly in centavos. */
+export const entryCreditTotal = (e: Pick<JournalEntry, "lines">): Money => sumMoney(e.lines, (l) => l.credit);

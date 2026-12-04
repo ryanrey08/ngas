@@ -7,7 +7,7 @@ import type { TabAction } from "@/config/modules";
 import { usePermission } from "@/hooks/usePermission";
 import { emitPageCommand } from "@/lib/events";
 import { SAVE_ENTRY_KEY, useCreateJournalEntryMutation } from "@/services/api/endpoints/journalApi";
-import { useGenerateAutoJournalMutation } from "@/services/api/endpoints/recordsApi";
+import { useGenerateAutoJournalMutation } from "@/services/api/endpoints/journalApi";
 
 /** Form id used by entry screens so header buttons can submit them via the `form` attribute. */
 export const ENTRY_FORM_ID = "journal-entry-form";

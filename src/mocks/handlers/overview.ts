@@ -2,6 +2,7 @@ import type { HomeSummary } from "@/features/home/types";
 import type { PayablesOverview } from "@/features/payables/types";
 import type { ReceivablesOverview } from "@/features/receivables/types";
 import type { GeneratedReport } from "@/features/financial-reports/types";
+import { fromCentavos, sumCentavos, toCentavos } from "@/lib/money";
 import { db, nowIso, todayIso } from "../database/db";
 import { SAMPLE_BALANCE_SHEET } from "../fixtures/financialReports";
 import { PAYABLES_TREND_HISTORY, RECEIVABLES_TREND_HISTORY } from "../fixtures/organization";
@@ -89,26 +90,27 @@ function generate(code: string, period: string, fiscalYear: string): GeneratedRe
     for (const e of db.journalEntries.filter((x) => x.status !== "Draft")) {
       for (const l of e.lines) {
         const t = totals.get(l.accountCode) ?? { title: l.accountTitle, debit: 0, credit: 0 };
-        t.debit += l.debit;
-        t.credit += l.credit;
+        // Sum in centavos, convert back to pesos only for the report line (display data).
+        t.debit += toCentavos(l.debit);
+        t.credit += toCentavos(l.credit);
         totals.set(l.accountCode, t);
       }
     }
     const rows = Array.from(totals, ([acc, t]) => ({ acc, ...t, net: t.debit - t.credit })).sort((a, b) => a.acc.localeCompare(b.acc));
-    lines = rows.map((r) => ({ label: `${r.acc} – ${r.title}`, level: 2 as const, debit: r.net > 0 ? r.net : 0, credit: r.net < 0 ? -r.net : 0 }));
-    lines.push({ label: "Total", level: 0, total: true, debit: rows.reduce((s, r) => s + Math.max(0, r.net), 0), credit: rows.reduce((s, r) => s + Math.max(0, -r.net), 0) });
+    lines = rows.map((r) => ({ label: `${r.acc} – ${r.title}`, level: 2 as const, debit: fromCentavos(r.net > 0 ? r.net : 0), credit: fromCentavos(r.net < 0 ? -r.net : 0) }));
+    lines.push({ label: "Total", level: 0, total: true, debit: fromCentavos(rows.reduce((s, r) => s + Math.max(0, r.net), 0)), credit: fromCentavos(rows.reduce((s, r) => s + Math.max(0, -r.net), 0)) });
   } else if (code === "FR-010") {
     lines = db.records["payables/aging"].map((r) => ({ label: String(r.supplier), level: 2 as const, amount: num(r.total) }));
-    lines.push({ label: "Total Accounts Payable", level: 0, total: true, amount: lines.reduce((s, l) => s + (l.amount ?? 0), 0) });
+    lines.push({ label: "Total Accounts Payable", level: 0, total: true, amount: fromCentavos(sumCentavos(lines, (l) => l.amount)) });
   } else if (code === "FR-011") {
     lines = db.records["receivables/receivables"].map((r) => ({ label: `${r.no} – ${r.customer}`, level: 2 as const, amount: num(r.balance) }));
-    lines.push({ label: "Total Receivables", level: 0, total: true, amount: lines.reduce((s, l) => s + (l.amount ?? 0), 0) });
+    lines.push({ label: "Total Receivables", level: 0, total: true, amount: fromCentavos(sumCentavos(lines, (l) => l.amount)) });
   } else if (code === "FR-013") {
     lines = db.records["receivables/collections"].map((r) => ({ label: `${r.or} – ${r.customer} (${r.status})`, level: 2 as const, amount: num(r.amount) }));
-    lines.push({ label: "Total Collections", level: 0, total: true, amount: lines.reduce((s, l) => s + (l.amount ?? 0), 0) });
+    lines.push({ label: "Total Collections", level: 0, total: true, amount: fromCentavos(sumCentavos(lines, (l) => l.amount)) });
   } else if (code === "FR-014") {
     lines = db.records["cash/cash-position"].map((r) => ({ label: `${r.fund} (${r.bank})`, level: 2 as const, amount: num(r.ending) }));
-    lines.push({ label: "Total Cash Position", level: 0, total: true, amount: lines.reduce((s, l) => s + (l.amount ?? 0), 0) });
+    lines.push({ label: "Total Cash Position", level: 0, total: true, amount: fromCentavos(sumCentavos(lines, (l) => l.amount)) });
   } else {
     lines = SAMPLE_BALANCE_SHEET;
   }

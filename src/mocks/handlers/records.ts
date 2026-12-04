@@ -123,7 +123,7 @@ function generateFromRules(user: string) {
   const date = todayIso();
   const entries: JournalEntry[] = rules.map((rule) => {
     const [dr, cr] = String(rule.treatment).replace(/Debit |Credit /g, "").split(" / ");
-    const amount = 10_000;
+    const amount = "10000.00";
     const acct = (title: string) => db.accounts.find((a) => a.postable && a.uacs && a.title.toLowerCase().includes(title.split(" ")[0].toLowerCase()));
     const debit = acct(dr) ?? db.accounts.find((a) => a.uacs === "5020402000")!;
     const credit = acct(cr) ?? db.accounts.find((a) => a.uacs === "2990101000")!;
@@ -139,8 +139,8 @@ function generateFromRules(user: string) {
       projectCode: "",
       status: "Draft",
       lines: [
-        { accountCode: debit.uacs!, accountTitle: debit.title, department: "Accounting Unit", debit: amount, credit: 0, remarks: String(rule.code) },
-        { accountCode: credit.uacs!, accountTitle: credit.title, department: "Accounting Unit", debit: 0, credit: amount, remarks: String(rule.code) },
+        { accountCode: debit.uacs!, accountTitle: debit.title, department: "Accounting Unit", debit: amount, credit: "0.00", remarks: String(rule.code) },
+        { accountCode: credit.uacs!, accountTitle: credit.title, department: "Accounting Unit", debit: "0.00", credit: amount, remarks: String(rule.code) },
       ],
       createdBy: user,
       createdAt: nowIso(),

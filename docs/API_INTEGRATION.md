@@ -110,7 +110,12 @@ UI handling, used consistently:
 ## 4. Endpoints, hooks and cache tags
 
 Tag types: `Dashboard, Notification, Institution, Settings, JournalEntry, Account, Record,
-RecordSummary, Overview, ReportCatalog, GeneratedReport, User, Role, Permission`.
+RecordSummary, Overview, ReportCatalog, GeneratedReport, Ledger, User, Role, Permission`.
+
+Endpoint files are split per module (all injected into the one `api` slice): `journalApi`
+(journal entries, export, auto journal), `coaApi`, `receivablesApi`, `payablesApi`, `reportsApi`,
+`dashboardApi`, `settingsApi`, `notificationsApi`, `usersApi`, plus the generic `recordsApi` for every
+config-driven list tab. `resources.ts` lists those tabs per module (`MODULE_RESOURCES`, `ResourceKey`).
 
 Record tags are namespaced per resource: `Record:"payables/disbursements::LIST"`,
 `Record:"payables/disbursements::<id>"`, `RecordSummary:"payables/disbursements"`.
@@ -127,16 +132,17 @@ Record tags are namespaced per resource: `Record:"payables/disbursements::LIST"`
 | `useGetJournalEntryQuery` | `GET /journal-entries/{id}` | `JournalEntry:id` |
 | `useCreateJournalEntryMutation` | `POST /journal-entries` | `JournalEntry:LIST`, `Dashboard`, the book of its journal type, GL, accrual register |
 | `usePostJournalEntryMutation` | `POST /journal-entries/{id}/post` | same + `JournalEntry:id` |
-| `useReverseJournalEntryMutation` | `POST /journal-entries/{id}/reverse` | **optimistic** "Reversed" in every cached page + detail, then same as create |
+| `useReverseJournalEntryMutation` | `POST /journal-entries/{id}/reverse` | not optimistic; same as create + `JournalEntry:id` |
+| `useLazyExportJournalEntriesQuery` | `GET /journal-entries/export` (all filtered entries) | not cached |
 | `useGetAccountsQuery` (no arg = full tree, shared by COA screen and account pickers) | `GET /coa/accounts` | each `Account:id` + `Account:LIST` |
 | `useGetAccountQuery` | `GET /coa/accounts/{id}` | `Account:id` |
-| `useCreateAccountMutation` / `useUpdateAccountMutation` | `POST /coa/accounts`, `PATCH /coa/accounts/{id}` | `Account:LIST` / `Account:id` (update is **optimistic** in the tree) + `coa/history` list |
+| `useCreateAccountMutation` / `useUpdateAccountMutation` | `POST /coa/accounts`, `PATCH /coa/accounts/{id}` | `Account:LIST` / `Account:id` (not optimistic) + `coa/history` list |
 | `useGetRecordsQuery({ resource, …ListParams })` | `GET /{resource}` | row tags + resource LIST |
 | `useGetRecordSummaryQuery(resource)` | `GET /{resource}/summary` | `RecordSummary:resource` |
 | `useGetRecordQuery({ resource, id })` | `GET /{resource}/{id}` (record + status history) | row tag |
 | `useLazyExportRecordsQuery` | `GET /{resource}/export` (all filtered rows) | not cached |
 | `useCreateRecordMutation` / `useUpdateRecordMutation` | `POST /{resource}`, `PATCH /{resource}/{id}` | resource LIST (+row) + `relatedTags(resource)` |
-| `useTransitionRecordMutation` | `POST /{resource}/{id}/{action}` | **optimistic** status in every cached page of that resource; row + LIST + related |
+| `useTransitionRecordMutation` | `POST /{resource}/{id}/{action}` | not optimistic; row + LIST + related, plus `LEDGER_EFFECTS` for posting actions (post, release, deposit, pay, reverse, cancel, void) |
 | `useDeleteRecordMutation` | `DELETE /{resource}/{id}` | row + LIST + related |
 | `useGenerateAutoJournalMutation` | `POST /double-entry/auto-journal/generate` | journal entry effects |
 | `useGetReportCatalogQuery` | `GET /financial-reports/catalog` | `ReportCatalog`, `GeneratedReport` |
@@ -155,11 +161,38 @@ Record tags are namespaced per resource: `Record:"payables/disbursements::LIST"`
   dashboard (journals, cash, double-entry, accrual); the AR or AP overview (receivables/payables);
   releasing a DV refreshes **Cash Transactions** and the **CDJ**; depositing a collection refreshes
   **Receivables**; COA registers refresh the **audit trail**; DV submission refreshes the bell.
+- `LEDGER_EFFECTS` — anything derived from posted entries: `Ledger` (future GL/SL/trial balance
+  queries provide it), `GeneratedReport`, `Dashboard`, the GL and SL registers and cash position.
 - `journalEntryEffects(journalType)` — a new/posted/reversed entry refreshes the journal lists, the
-  matching book (GJ/CRJ/CDJ/CkDJ), the General Ledger, the accrual register and the dashboard —
-  not unrelated registers.
-- Approving a record invalidates its row tag, so the **pending-approval list drops it** immediately
-  (it was already removed optimistically from cached pages showing the old status).
+  matching book (GJ/CRJ/CDJ/CkDJ), the accrual register and all `LEDGER_EFFECTS` (ledger, trial
+  balance, reports) — not unrelated registers.
+- Approving a record invalidates its row tag, so the **pending-approval list drops it** once the
+  server confirms.
+
+### No optimistic updates for financial writes
+
+Journal entries, workflow transitions (approve/post/release…) and COA accounts are never patched
+in the cache before the server answers: the button shows a pending state, then the screen refetches.
+Optimistic updates remain only for non-financial UI state (notification read, report favorite,
+user active toggle, role permission matrix).
+
+### Money
+
+- Amounts are decimal **strings** on the wire (`"12500.00"`), typed `Money` (`src/lib/money.ts`).
+- Arithmetic is done in integer **centavos** (`toCentavos`, `sumCentavos`, `fromCentavos`), so
+  totals and debit = credit checks are exact (0.10 + 0.20 is exactly 0.30).
+- Formatting (`formatMoney`, or `formatCurrency` with a string) happens only at display time.
+- Journal amount inputs are text inputs; the Zod schema validates up to 2 decimals and outputs the
+  canonical string. `postableJournalEntrySchema` adds the posting rule (total debit = total credit,
+  greater than zero); drafts may be saved unbalanced. The mock server enforces the same rules.
+- Legacy numeric amounts in mock list fixtures (`Row` values) still format correctly, but new
+  endpoints should return strings.
+
+### Types
+
+The backend does not expose an OpenAPI spec that the frontend can read, and the backend folder was
+not opened for this pass, so request/response types are written by hand in `src/features/*/types.ts`
+and `apiTypes.ts`. When the backend adds a spec, generate types from it and replace these.
 - Switching institution invalidates every tag (all cached data belonged to the previous agency).
 - Sign-out / session expiry dispatches `api.util.resetApiState()`.
 

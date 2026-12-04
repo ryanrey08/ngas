@@ -1,3 +1,5 @@
+import { formatMoney } from "./money";
+
 type ClassValue = string | number | false | null | undefined | ClassValue[];
 
 /** Minimal class name joiner (falsy values are dropped). */
@@ -22,8 +24,12 @@ const compactFormatter = new Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 1,
 });
 
-export function formatCurrency(value: number): string {
-  return pesoFormatter.format(value);
+/**
+ * ₱12,500.00. Accepts API money strings (exact, via centavos) or plain numbers (charts, KPIs).
+ * Display only: never parse the result back or do arithmetic on it.
+ */
+export function formatCurrency(value: number | string): string {
+  return typeof value === "string" ? formatMoney(value) : pesoFormatter.format(value);
 }
 
 /** ₱1.2B style compact currency for KPIs and chart axes. */

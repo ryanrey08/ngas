@@ -40,20 +40,11 @@ export const coaApi = api.injectEndpoints({
       transformResponse: (r: Envelope<Account>) => r.data,
       invalidatesTags: (r) => (r ? [{ type: "Account", id: "LIST" }, recordListTag("coa/history")] : []),
     }),
-    /** `PATCH /coa/accounts/{id}` — optimistic in the full tree; refetches the account and audit trail. */
+    /** `PATCH /coa/accounts/{id}` — not optimistic (accounts drive posting); refetches the tree, the account and the audit trail. */
     updateAccount: build.mutation<Account, { id: string; patch: Partial<AccountInput> }>({
       query: ({ id, patch }) => ({ url: `/coa/accounts/${id}`, method: "PATCH", body: patch }),
       transformResponse: (r: Envelope<Account>) => r.data,
-      async onQueryStarted({ id, patch }, { dispatch, queryFulfilled }) {
-        const p = dispatch(
-          coaApi.util.updateQueryData("getAccounts", undefined, (draft) => {
-            const a = draft?.find((x) => x.id === id);
-            if (a) Object.assign(a, patch);
-          }),
-        );
-        queryFulfilled.catch(p.undo);
-      },
-      invalidatesTags: (_r, _e, { id }) => [{ type: "Account", id }, recordListTag("coa/history")],
+      invalidatesTags: (r, _e, { id }) => (r ? [{ type: "Account", id }, { type: "Account", id: "LIST" }, recordListTag("coa/history")] : []),
     }),
   }),
 });

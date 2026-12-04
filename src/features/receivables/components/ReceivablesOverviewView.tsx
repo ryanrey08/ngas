@@ -13,7 +13,7 @@ import type { Row } from "@/features/modules/types";
 import { usePageCommand } from "@/hooks/usePageCommand";
 import { downloadCsv, formatCompactCurrency, formatCurrency } from "@/lib/utils";
 import { errorMessage } from "@/services/api/errors";
-import { useGetReceivablesOverviewQuery } from "@/services/api/endpoints/dashboardApi";
+import { useGetReceivablesOverviewQuery } from "@/services/api/endpoints/receivablesApi";
 
 const COLS: Array<[string, string, Parameters<typeof renderCell>[0], ("right" | "center")?]> = [
   ["no", "Collection No.", "mono"],

@@ -26,7 +26,7 @@ import {
 import { useAppDispatch } from "@/store/hooks";
 import { showToast } from "@/store/slices/uiSlice";
 import type { SortDirection } from "@/types";
-import { entryTotal, type JournalEntry } from "../types";
+import { entryCreditTotal, entryTotal, type JournalEntry } from "../types";
 import { EntryInfoList, EntryLinesTable } from "./EntryDetails";
 import { JournalFilterCard } from "./JournalFilterCard";
 import { useJournalFilters } from "./useJournalFilters";
@@ -56,16 +56,17 @@ export function PostedEntriesView() {
   const rows = data?.data ?? [];
 
   usePageCommand("export", async () => {
-    const res = await dispatch(journalApi.endpoints.getJournalEntries.initiate({ ...query, page: 1, perPage: 1000 }, { subscribe: false, forceRefetch: true }));
+    // Server-side export of every matching entry (no 1000-row page cap).
+    const res = await dispatch(journalApi.endpoints.exportJournalEntries.initiate(query, { subscribe: false, forceRefetch: true }));
     if (res.error || !res.data) {
       dispatch(showToast({ variant: "error", title: "Export failed", description: errorMessage(res.error) }));
       return;
     }
     downloadCsv(
       "engas-posted-entries.csv",
-      res.data.data.map((e) => ({ "Transaction No.": e.transactionNo, Date: e.date, "Journal Type": e.journalType, Description: e.description, Department: e.department, Debit: entryTotal(e), Credit: entryTotal(e), Status: e.status })),
+      res.data.map((e) => ({ "Transaction No.": e.transactionNo, Date: e.date, "Journal Type": e.journalType, Description: e.description, Department: e.department, Debit: entryTotal(e), Credit: entryCreditTotal(e), Status: e.status })),
     );
-    dispatch(showToast({ variant: "success", title: "Export ready", description: `${res.data.data.length} entries exported.` }));
+    dispatch(showToast({ variant: "success", title: "Export ready", description: `${res.data.length} entries exported.` }));
   });
 
   const columns: Column<JournalEntry>[] = [
@@ -75,7 +76,7 @@ export function PostedEntriesView() {
     { key: "description", header: "Description", cell: (e) => <span className="line-clamp-2 max-w-64">{e.description}</span> },
     { key: "department", header: "Department / Cost Center", hideOnMobile: true, sortValue: (e) => e.department },
     { key: "debit", header: "Total Debit (₱)", align: "right", cell: (e) => <span className="tabular-nums">{formatCurrency(entryTotal(e)).replace("₱", "")}</span> },
-    { key: "credit", header: "Total Credit (₱)", align: "right", hideOnMobile: true, cell: (e) => <span className="tabular-nums">{formatCurrency(entryTotal(e)).replace("₱", "")}</span> },
+    { key: "credit", header: "Total Credit (₱)", align: "right", hideOnMobile: true, cell: (e) => <span className="tabular-nums">{formatCurrency(entryCreditTotal(e)).replace("₱", "")}</span> },
     { key: "status", header: "Status", align: "center", sortValue: (e) => e.status, cell: (e) => <StatusBadge status={e.status} /> },
   ];
 

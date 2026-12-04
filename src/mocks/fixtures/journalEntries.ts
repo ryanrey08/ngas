@@ -1,7 +1,8 @@
+import { fromCentavos } from "@/lib/money";
 import type { JournalEntry, JournalLine } from "@/features/journal/types";
 
 function line(accountCode: string, accountTitle: string, department: string, debit: number, credit: number, remarks: string): JournalLine {
-  return { accountCode, accountTitle, department, debit, credit, remarks };
+  return { accountCode, accountTitle, department, debit: fromCentavos(Math.round(debit * 100)), credit: fromCentavos(Math.round(credit * 100)), remarks };
 }
 
 type Seed = [no: string, date: string, type: string, ref: string, desc: string, dept: string, amount: number, dr: [string, string], cr: [string, string], status?: JournalEntry["status"]];

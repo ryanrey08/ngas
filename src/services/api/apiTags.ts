@@ -14,6 +14,8 @@ export const TAG_TYPES = [
   "Overview",
   "ReportCatalog",
   "GeneratedReport",
+  /** Anything computed from posted entries: general/subsidiary ledger, trial balance, statements. */
+  "Ledger",
   "User",
   "Role",
   "Permission",
@@ -66,16 +68,28 @@ export function relatedTags(resource: string): Tag[] {
   return tags;
 }
 
+/**
+ * Everything derived from POSTED entries. Any write that books to the ledger invalidates these, so
+ * the general ledger, subsidiary ledgers, trial balance and financial statements refetch.
+ */
+export const LEDGER_EFFECTS: Tag[] = [
+  "Ledger",
+  "GeneratedReport",
+  "Dashboard",
+  recordListTag("journals/gl"),
+  recordSummaryTag("journals/gl"),
+  recordListTag("journals/sl"),
+  recordSummaryTag("journals/sl"),
+  recordListTag("cash/cash-position"),
+];
+
+/** Workflow actions that book an entry to the ledger (vs. approve/reject, which do not). */
+export const POSTING_ACTIONS = new Set(["post", "release", "deposit", "pay", "reverse", "cancel", "void"]);
+
 /** What creating, posting or reversing a journal entry changes elsewhere. */
 export function journalEntryEffects(journalType?: string): Tag[] {
   const book = journalType ? bookOfJournalType(journalType) : undefined;
-  const tags: Tag[] = [
-    { type: "JournalEntry", id: LIST },
-    "Dashboard",
-    recordListTag("journals/gl"),
-    recordSummaryTag("journals/gl"),
-    recordListTag("accrual/inquiry"),
-  ];
+  const tags: Tag[] = [{ type: "JournalEntry", id: LIST }, ...LEDGER_EFFECTS, recordListTag("accrual/inquiry")];
   if (book) tags.push(recordListTag(book), recordSummaryTag(book));
   else for (const b of Object.values(BOOK_OF_TYPE)) tags.push(recordListTag(b), recordSummaryTag(b));
   return tags;

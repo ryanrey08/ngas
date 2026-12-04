@@ -36,14 +36,15 @@ export function JournalInquiryView() {
   const selected = detail.data ?? rows.find((e) => e.id === activeId) ?? null;
 
   usePageCommand("export", async () => {
-    const res = await dispatch(journalApi.endpoints.getJournalEntries.initiate({ ...query, page: 1, perPage: 1000 }, { subscribe: false, forceRefetch: true }));
+    // Server-side export of every matching entry (no 1000-row page cap).
+    const res = await dispatch(journalApi.endpoints.exportJournalEntries.initiate(query, { subscribe: false, forceRefetch: true }));
     if (res.error || !res.data) {
       dispatch(showToast({ variant: "error", title: "Export failed", description: errorMessage(res.error) }));
       return;
     }
     downloadCsv(
       "engas-journal-inquiry.csv",
-      res.data.data.flatMap((e) => e.lines.map((l) => ({ "Transaction No.": e.transactionNo, Date: e.date, "Account Code": l.accountCode, "Account Title": l.accountTitle, Debit: l.debit, Credit: l.credit, Status: e.status }))),
+      res.data.flatMap((e) => e.lines.map((l) => ({ "Transaction No.": e.transactionNo, Date: e.date, "Account Code": l.accountCode, "Account Title": l.accountTitle, Debit: l.debit, Credit: l.credit, Status: e.status }))),
     );
   });
 

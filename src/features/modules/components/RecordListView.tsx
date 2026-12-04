@@ -19,9 +19,9 @@ import { usePageCommand } from "@/hooks/usePageCommand";
 import { usePermission } from "@/hooks/usePermission";
 import { cn, downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
 import { errorMessage } from "@/services/api/errors";
+import { useGenerateAutoJournalMutation } from "@/services/api/endpoints/journalApi";
 import {
   useDeleteRecordMutation,
-  useGenerateAutoJournalMutation,
   useGetRecordQuery,
   useGetRecordSummaryQuery,
   useGetRecordsQuery,

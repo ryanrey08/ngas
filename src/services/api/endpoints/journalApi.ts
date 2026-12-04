@@ -1,6 +1,6 @@
 import type { JournalEntry, JournalEntryInput, JournalKind } from "@/features/journal/types";
 import { api } from "../baseApi";
-import { LIST, journalEntryEffects, type Tag } from "../apiTags";
+import { LIST, journalEntryEffects, recordListTag, type Tag } from "../apiTags";
 import { toQueryParams, type Envelope, type ListParams, type Paginated } from "../apiTypes";
 
 export interface JournalQuery extends ListParams {
@@ -41,29 +41,25 @@ export const journalApi = api.injectEndpoints({
       invalidatesTags: (r, _e, e) => (r ? [{ type: "JournalEntry", id: e.id }, ...journalEntryEffects(e.journalType)] : []),
     }),
     /**
-     * `POST /journal-entries/{id}/reverse` — flags the entry "Reversed" (optimistically, in every
-     * cached list and the detail view) and the server books a contra entry, so lists refetch.
+     * `POST /journal-entries/{id}/reverse` — the server flags the entry "Reversed" and books a contra
+     * entry. Not optimistic: the UI shows the new status only after the server confirms the posting.
      */
     reverseJournalEntry: build.mutation<JournalEntry, JournalEntry>({
       query: (e) => ({ url: `/journal-entries/${e.id}/reverse`, method: "POST" }),
       transformResponse: (r: Envelope<JournalEntry>) => r.data,
-      async onQueryStarted(entry, { dispatch, getState, queryFulfilled }) {
-        const patches = journalApi.util.selectCachedArgsForQuery(getState(), "getJournalEntries").map((args) =>
-          dispatch(
-            journalApi.util.updateQueryData("getJournalEntries", args, (draft) => {
-              const row = draft?.data?.find((x) => x.id === entry.id);
-              if (row) row.status = "Reversed";
-            }),
-          ),
-        );
-        patches.push(dispatch(journalApi.util.updateQueryData("getJournalEntry", entry.id, (d) => void (d && (d.status = "Reversed")))));
-        try {
-          await queryFulfilled;
-        } catch {
-          patches.forEach((p) => p.undo());
-        }
-      },
       invalidatesTags: (r, _e, e): Tag[] => (r ? [{ type: "JournalEntry", id: e.id }, ...journalEntryEffects(e.journalType)] : []),
+    }),
+    /** `GET /journal-entries/export` — every entry matching the filters (no paging), for Export to Excel. Use the lazy hook. */
+    exportJournalEntries: build.query<JournalEntry[], JournalQuery>({
+      query: (q) => ({ url: "/journal-entries/export", params: toParams({ ...q, page: undefined, perPage: undefined }) }),
+      transformResponse: (r: Envelope<JournalEntry[]>) => r.data,
+      keepUnusedDataFor: 0,
+    }),
+    /** `POST /double-entry/auto-journal/generate` — drafts journal entries from the active rules. */
+    generateAutoJournal: build.mutation<{ generated: number; entries: Array<{ id: string; transactionNo: string }> }, void>({
+      query: () => ({ url: "/double-entry/auto-journal/generate", method: "POST" }),
+      transformResponse: (r: Envelope<{ generated: number; entries: Array<{ id: string; transactionNo: string }> }>) => r.data,
+      invalidatesTags: (r) => (r ? [...journalEntryEffects("General Journal (GJ)"), recordListTag("double-entry/auto-journal")] : []),
     }),
   }),
 });
@@ -74,4 +70,6 @@ export const {
   useCreateJournalEntryMutation,
   usePostJournalEntryMutation,
   useReverseJournalEntryMutation,
+  useLazyExportJournalEntriesQuery,
+  useGenerateAutoJournalMutation,
 } = journalApi;
