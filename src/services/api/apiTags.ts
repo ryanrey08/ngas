@@ -9,6 +9,16 @@ export const TAG_TYPES = [
   "Settings",
   "JournalEntry",
   "Account",
+  /** Revised Chart of Accounts (backend rca_accounts) and its Excel imports. */
+  "RcaAccount",
+  "RcaImport",
+  /** Backend chart-of-accounts reference tables (Revised COA module tabs). */
+  "AccountType",
+  "AccountClassification",
+  "AccountGroup",
+  "LedgerAccount",
+  "CoaMapping",
+  "CoaAuditLog",
   "Record",
   "RecordSummary",
   "Overview",

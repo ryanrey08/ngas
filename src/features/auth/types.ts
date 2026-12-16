@@ -13,7 +13,20 @@ export type BackendPermission =
   | "roles.manage"
   | "roles.assign"
   | "reports.view"
-  | "reports.share";
+  | "reports.share"
+  | "rca_accounts.view"
+  | "rca_accounts.manage"
+  | "account_types.view"
+  | "account_types.manage"
+  | "account_classifications.view"
+  | "account_classifications.manage"
+  | "account_groups.view"
+  | "account_groups.manage"
+  | "accounts.view"
+  | "accounts.manage"
+  | "coa_mappings.view"
+  | "coa_mappings.manage"
+  | "coa_audit_logs.view";
 
 /** Built-in role keys. Custom roles have `key: null`. */
 export type BuiltInRoleKey = "super_admin" | "admin";
