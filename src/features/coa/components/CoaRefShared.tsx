@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowRight, CircleAlert, Filter, Pencil, RotateCcw, Search, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowRight, CircleAlert, Filter, Pencil, Plus, RotateCcw, Save, Search, Trash2, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import type { FormEvent, ReactNode } from "react";
+import { forwardRef, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import type { FieldValues, Path, UseFormSetError } from "react-hook-form";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { Button } from "@/components/ui/Button";
@@ -253,4 +253,58 @@ export function financialStatement(typeCode: string | null | undefined): string 
 export function accountNature(typeCode: string | null | undefined): string {
   const s = financialStatement(typeCode);
   return s === "Balance Sheet" ? "Real" : s === "Income Statement" ? "Nominal" : "—";
+}
+
+/** A titled block inside a New / Edit form, as in the mockup ("Account Information", "Settings"…). */
+export function FormSection({ title, icon: Icon, children, className }: { title: string; icon: LucideIcon; children: ReactNode; className?: string }) {
+  return (
+    <section className={`rounded-xl border border-neutral-200 p-3 ${className ?? ""}`}>
+      <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-900">
+        <Icon className="h-4 w-4 text-brand-600" aria-hidden />
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** On/off switch bound to a boolean form field (react-hook-form `register`). */
+export const SwitchField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { label: ReactNode; hint?: string }>(function SwitchField({ label, hint, className, ...props }, ref) {
+  return (
+    <label className={`flex items-center gap-3 text-sm text-ink-900 ${props.disabled ? "opacity-60" : "cursor-pointer"} ${className ?? ""}`}>
+      <span className="relative inline-flex h-5 w-9 shrink-0">
+        <input ref={ref} type="checkbox" className="peer sr-only" {...props} />
+        <span aria-hidden className="absolute inset-0 rounded-full bg-neutral-300 transition-colors peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400" />
+        <span aria-hidden className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4" />
+      </span>
+      <span>
+        {label}
+        {hint && <span className="block text-[11px] text-neutral-500">{hint}</span>}
+      </span>
+    </label>
+  );
+});
+
+/**
+ * The mockup's form footer: Cancel on the left; Save & Add Another (new records only) and Save on the right.
+ * `onIntent` says which save was pressed, so the form can stay open for the next record.
+ */
+export function FormFooter({ formId, saving, editing, onCancel, onIntent }: { formId: string; saving: boolean; editing: boolean; onCancel: () => void; onIntent: (addAnother: boolean) => void }) {
+  return (
+    <div className="flex w-full flex-wrap items-center justify-between gap-2">
+      <Button variant="outline" leftIcon={<X />} onClick={onCancel} disabled={saving}>
+        Cancel
+      </Button>
+      <span className="flex gap-2">
+        {!editing && (
+          <Button type="submit" form={formId} variant="outline" leftIcon={<Plus />} disabled={saving} onClick={() => onIntent(true)}>
+            Save &amp; Add Another
+          </Button>
+        )}
+        <Button type="submit" form={formId} variant="blue" leftIcon={<Save />} loading={saving} onClick={() => onIntent(false)}>
+          {editing ? "Save Changes" : "Save"}
+        </Button>
+      </span>
+    </div>
+  );
 }

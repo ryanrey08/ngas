@@ -1,18 +1,19 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Save, X } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { ClipboardList, FileText, Layers, ListTree, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormInput, FormSelect, FormTextarea } from "@/components/forms";
-import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { errorMessage, fieldErrors } from "@/services/api/errors";
+import { useGetAccountTypesQuery } from "@/services/api/endpoints/coaRefApi";
 import { useCreateRcaAccountMutation, useUpdateRcaAccountMutation } from "@/services/api/endpoints/rcaApi";
 import { useAppDispatch } from "@/store/hooks";
 import { showToast } from "@/store/slices/uiSlice";
-import { RCA_LEVEL_LABELS, type RcaAccount, type RcaAccountInput, type RcaTreeNode } from "../rcaTypes";
+import { RCA_LEVEL_LABELS, type RcaAccount, type RcaAccountInput, type RcaLevel, type RcaTreeNode } from "../rcaTypes";
+import { FormFooter, FormSection, SwitchField, accountNature, balanceLabel, financialStatement } from "./CoaRefShared";
 
 const schema = z.object({
   account_type_id: z.string().min(1, "Select a classification"),
@@ -57,6 +58,9 @@ export function RcaAccountFormModal({ open, editing, nodes, onClose }: { open: b
     formState: { errors },
   } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: DEFAULTS });
 
+  const addAnother = useRef(false);
+  const types = useGetAccountTypesQuery({ perPage: 100 }, { skip: !open });
+
   useEffect(() => {
     if (open) reset(editing ? toForm(editing) : DEFAULTS);
   }, [open, editing, reset]);
@@ -70,6 +74,11 @@ export function RcaAccountFormModal({ open, editing, nodes, onClose }: { open: b
         .map((n) => ({ value: String(n.id), label: `${n.code} – ${n.name}${n.level ? ` (${RCA_LEVEL_LABELS[n.level]})` : ""}` })),
     [nodes, typeId, editing?.id],
   );
+
+  const type = (types.data?.data ?? []).find((t) => String(t.id) === typeId);
+  const parentId = watch("parent_id");
+  const parent = nodes.find((n) => String(n.id) === parentId);
+  const level = (parent?.level ? Math.min(parent.level + 1, 4) : parentId ? null : 1) as RcaLevel | null;
 
   const onValid = async (v: Values) => {
     if (saving) return;
@@ -85,7 +94,8 @@ export function RcaAccountFormModal({ open, editing, nodes, onClose }: { open: b
     const res = editing ? await update({ id: editing.id, patch: input }) : await create(input);
     if ("data" in res && res.data) {
       dispatch(showToast({ variant: "success", title: editing ? "Account updated" : "Account created", description: `${res.data.code} – ${res.data.name}` }));
-      onClose();
+      if (!editing && addAnother.current) reset({ ...DEFAULTS, account_type_id: v.account_type_id, parent_id: v.parent_id });
+      else onClose();
       return;
     }
     const fields = fieldErrors(res.error);
@@ -93,43 +103,59 @@ export function RcaAccountFormModal({ open, editing, nodes, onClose }: { open: b
     if (!Object.keys(fields).length) dispatch(showToast({ variant: "error", title: editing ? "Could not update account" : "Could not create account", description: errorMessage(res.error) }));
   };
 
+  const info = (rows: [string, string][]) => (
+    <dl className="grid grid-cols-[minmax(0,120px)_1fr] gap-y-1.5 text-xs">
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="font-semibold text-neutral-600">{k}</dt>
+          <dd className="text-ink-900">: {v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+
   return (
     <Modal
       open={open}
       onClose={onClose}
       dismissible={!saving}
-      size="lg"
-      title={editing ? `Edit ${editing.code}` : "New RCA Account"}
+      size="xl"
+      icon={<FileText />}
+      title={editing ? `Edit Account – ${editing.code}` : "New Account"}
       description="Accounts imported from COA's object code list keep their UACS code; titles should match the official list."
-      footer={
-        <>
-          <Button variant="outline" leftIcon={<X />} onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button type="submit" form="rca-account-form" variant="blue" leftIcon={<Save />} loading={saving}>
-            {editing ? "Save Changes" : "Create Account"}
-          </Button>
-        </>
-      }
+      footer={<FormFooter formId="rca-account-form" saving={saving} editing={Boolean(editing)} onCancel={onClose} onIntent={(more) => (addAnother.current = more)} />}
     >
-      <form id="rca-account-form" noValidate onSubmit={handleSubmit(onValid)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <FormSelect
-          label="Account Classification"
-          required
-          placeholder="Select…"
-          options={classifications.map((c) => ({ value: String(c.account_type_id), label: c.name }))}
-          error={errors.account_type_id?.message}
-          {...register("account_type_id")}
-        />
-        <FormSelect label="Parent Account" placeholder="None (top level)" options={parents} error={errors.parent_id?.message} {...register("parent_id")} />
-        <FormInput label="Account Code" required placeholder="1-01-01-010" error={errors.code?.message} {...register("code")} />
-        <FormInput label="UACS Code" placeholder="10101010" inputMode="numeric" error={errors.uacs_code?.message} {...register("uacs_code")} />
-        <FormInput label="Account Title" required containerClassName="sm:col-span-2" error={errors.name?.message} {...register("name")} />
-        <FormTextarea label="Account Description" containerClassName="sm:col-span-2" rows={3} error={errors.description?.message} {...register("description")} />
-        <label className="flex items-center gap-2 text-sm text-ink-900 sm:col-span-2">
-          <input type="checkbox" className="h-4 w-4 rounded border-neutral-300" {...register("is_active")} />
-          In use in eNGAS (can be chosen for COA mapping)
-        </label>
+      <form id="rca-account-form" noValidate onSubmit={handleSubmit(onValid)} className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <FormSection title="Account Information" icon={ClipboardList} className="md:row-span-2">
+          <div className="grid gap-3">
+            <FormInput label="Account Code" required placeholder="e.g. 1-01-01-010" error={errors.code?.message} {...register("code")} />
+            <FormInput label="UACS Code" placeholder="e.g. 10101010" inputMode="numeric" error={errors.uacs_code?.message} {...register("uacs_code")} />
+            <FormInput label="Account Title" required placeholder="e.g. Cash – Collecting Officers" error={errors.name?.message} {...register("name")} />
+            <FormSelect
+              label="Account Classification"
+              required
+              placeholder="Select…"
+              options={classifications.map((c) => ({ value: String(c.account_type_id), label: `${c.code} – ${c.name}` }))}
+              error={errors.account_type_id?.message}
+              {...register("account_type_id")}
+            />
+            <FormSelect label="Parent Account" placeholder="None (top level)" options={parents} disabled={!typeId} error={errors.parent_id?.message} {...register("parent_id")} />
+            {info([["Financial Statement", type ? financialStatement(type.code) : "—"]])}
+          </div>
+        </FormSection>
+        <FormSection title="Account Properties" icon={Layers}>
+          {info([
+            ["Nature", type ? accountNature(type.code) : "—"],
+            ["Normal Balance", type ? balanceLabel(type.normal_balance) : "—"],
+            ["Account Level", level ? `${level} – ${RCA_LEVEL_LABELS[level]}` : "—"],
+          ])}
+        </FormSection>
+        <FormSection title="Reporting & Control" icon={SlidersHorizontal}>
+          <SwitchField label="Active" hint="In use in eNGAS (can be chosen for COA mapping)" {...register("is_active")} />
+        </FormSection>
+        <FormSection title="Description" icon={ListTree} className="md:col-span-2">
+          <FormTextarea label="Description" rows={3} placeholder="What this account records" error={errors.description?.message} {...register("description")} />
+        </FormSection>
       </form>
     </Modal>
   );

@@ -1,13 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { FolderTree, ListTree, Save, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ClipboardList, FolderTree, ListTree, Settings2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormInput, FormSelect, FormTextarea } from "@/components/forms";
 import { DataTable, type Column } from "@/components/tables/DataTable";
-import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { Modal } from "@/components/ui/Modal";
@@ -32,12 +31,15 @@ import {
   ACTIVE_OPTIONS,
   ActiveBadge,
   DeleteDialog,
+  FormFooter,
+  FormSection,
   REF_PAGE_SIZE,
   RefChildList,
   RefDetails,
   RefFilterCard,
   RefSplit,
   RowButtons,
+  SwitchField,
   SystemTag,
   optBool,
   optNumber,
@@ -221,6 +223,7 @@ function GroupFormModal({ open, editing, classOptions, onClose }: { open: boolea
   const saving = createState.isLoading || updateState.isLoading;
   const { register, handleSubmit, reset, setError, watch, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: DEFAULTS });
   const onFail = useSaveErrorHandler(setError, FIELDS, "name", editing ? "Could not update account group" : "Could not create account group");
+  const addAnother = useRef(false);
 
   useEffect(() => {
     if (open)
@@ -258,7 +261,8 @@ function GroupFormModal({ open, editing, classOptions, onClose }: { open: boolea
     const res = editing ? await update({ id: editing.id, patch: input }) : await create(input);
     if ("data" in res && res.data) {
       dispatch(showToast({ variant: "success", title: editing ? "Account group updated" : "Account group created", description: `${res.data.code} – ${res.data.name}` }));
-      onClose();
+      if (!editing && addAnother.current) reset({ ...DEFAULTS, account_classification_id: v.account_classification_id });
+      else onClose();
     } else onFail(res.error);
   };
 
@@ -267,30 +271,27 @@ function GroupFormModal({ open, editing, classOptions, onClose }: { open: boolea
       open={open}
       onClose={onClose}
       dismissible={!saving}
-      size="lg"
-      title={editing ? `Edit ${editing.name}` : "New Account Group"}
-      footer={
-        <>
-          <Button variant="outline" leftIcon={<X />} onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button type="submit" form="account-group-form" variant="blue" leftIcon={<Save />} loading={saving}>
-            {editing ? "Save Changes" : "Create Group"}
-          </Button>
-        </>
-      }
+      size="xl"
+      icon={<FolderTree />}
+      title={editing ? `Edit Account Group – ${editing.name}` : "New Account Group"}
+      footer={<FormFooter formId="account-group-form" saving={saving} editing={Boolean(editing)} onCancel={onClose} onIntent={(more) => (addAnother.current = more)} />}
     >
-      <form id="account-group-form" noValidate onSubmit={handleSubmit(onValid)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <FormSelect label="Account Class" required placeholder="Select…" options={classOptions} error={errors.account_classification_id?.message} {...register("account_classification_id")} />
-        <FormSelect label="Parent Group" placeholder="None (top level)" options={parentOptions} disabled={!classId} error={errors.parent_id?.message} {...register("parent_id")} />
-        <FormInput label="Group Code" required placeholder="10101" error={errors.code?.message} {...register("code")} />
-        <FormInput label="Sort Order" inputMode="numeric" placeholder="0" error={errors.sort_order?.message} {...register("sort_order")} />
-        <FormInput label="Group Name" required containerClassName="sm:col-span-2" error={errors.name?.message} {...register("name")} />
-        <FormTextarea label="Description" containerClassName="sm:col-span-2" rows={3} error={errors.description?.message} {...register("description")} />
-        <label className="flex items-center gap-2 text-sm text-ink-900 sm:col-span-2">
-          <input type="checkbox" className="h-4 w-4 rounded border-neutral-300" disabled={editing?.is_system} {...register("is_active")} />
-          Active{editing?.is_system && <span className="text-xs text-neutral-500">(system groups stay active)</span>}
-        </label>
+      <form id="account-group-form" noValidate onSubmit={handleSubmit(onValid)} className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <FormSection title="Account Group Information" icon={ClipboardList}>
+          <div className="grid gap-3">
+            <FormInput label="Group Code" required placeholder="e.g. 1-01-01" error={errors.code?.message} {...register("code")} />
+            <FormInput label="Group Name" required placeholder="e.g. Cash on Hand" error={errors.name?.message} {...register("name")} />
+            <FormSelect label="Account Class" required placeholder="Select…" options={classOptions} error={errors.account_classification_id?.message} {...register("account_classification_id")} />
+            <FormSelect label="Parent Group" placeholder="None (top level)" options={parentOptions} disabled={!classId} error={errors.parent_id?.message} {...register("parent_id")} />
+            <FormTextarea label="Description" rows={3} placeholder="What this group covers" error={errors.description?.message} {...register("description")} />
+          </div>
+        </FormSection>
+        <FormSection title="Group Settings" icon={Settings2}>
+          <div className="grid gap-3">
+            <SwitchField label="Active" hint={editing?.is_system ? "System groups stay active" : undefined} disabled={editing?.is_system} {...register("is_active")} />
+            <FormInput label="Display Order" inputMode="numeric" placeholder="0" error={errors.sort_order?.message} {...register("sort_order")} />
+          </div>
+        </FormSection>
       </form>
     </Modal>
   );
