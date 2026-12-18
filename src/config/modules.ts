@@ -134,7 +134,7 @@ export const MODULES: ModuleDef[] = [
       { slug: "groups", label: "Account Groups", description: "Define and manage account groupings under the Revised Chart of Accounts (RCA) for classification, reporting, and control.", icon: FolderTree, actions: ["exportExcel", "print", "new"], newLabel: "New Group" },
       { slug: "classes", label: "Account Classes", description: "Manage account classes under the RCA to classify accounts by financial statement element.", icon: Landmark, actions: ["exportExcel", "print", "new"], newLabel: "New Class" },
       { slug: "types", label: "Account Types", description: "Maintain account types used to determine financial statement presentation.", icon: Shapes, actions: ["exportExcel", "print", "new"], newLabel: "New Type" },
-      { slug: "mapping", label: "COA Mapping", description: "Map legacy account codes to the Revised Chart of Accounts.", icon: GitCompareArrows, actions: ["exportExcel", "print", "new"], newLabel: "New Mapping" },
+      { slug: "mapping", label: "COA Mapping", description: "Map accounts between the Revised Chart of Accounts (RCA) and system (operational) accounts for transactions, reporting, and submission.", icon: GitCompareArrows, actions: ["exportExcel", "print", "new"], newLabel: "New Mapping" },
       { slug: "history", label: "History / Audit Trail", description: "Track all changes made to the chart of accounts.", icon: History, actions: ["exportExcel", "print"] },
     ],
   },
