@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { FolderTree, Save, X } from "lucide-react";
+import { FolderTree, ListTree, Save, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -22,12 +22,27 @@ import {
   useDeleteAccountGroupMutation,
   useGetAccountClassificationsQuery,
   useGetAccountGroupsQuery,
+  useGetLedgerAccountsQuery,
   useUpdateAccountGroupMutation,
 } from "@/services/api/endpoints/coaRefApi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { showToast } from "@/store/slices/uiSlice";
 import type { AccountGroup } from "../coaRefTypes";
-import { ACTIVE_OPTIONS, ActiveBadge, DeleteDialog, REF_PAGE_SIZE, RefFilterCard, RowButtons, SystemTag, optBool, optNumber, useSaveErrorHandler } from "./CoaRefShared";
+import {
+  ACTIVE_OPTIONS,
+  ActiveBadge,
+  DeleteDialog,
+  REF_PAGE_SIZE,
+  RefChildList,
+  RefDetails,
+  RefFilterCard,
+  RefSplit,
+  RowButtons,
+  SystemTag,
+  optBool,
+  optNumber,
+  useSaveErrorHandler,
+} from "./CoaRefShared";
 
 const EMPTY = { search: "", classificationId: "", active: "" };
 
@@ -47,6 +62,9 @@ export function AccountGroupsView() {
   const classOptions = useMemo(() => (classes.data?.data ?? []).map((c) => ({ value: String(c.id), label: `${c.code} – ${c.name}` })), [classes.data]);
   const list = useGetAccountGroupsQuery({ page, perPage: REF_PAGE_SIZE, search: applied.search, accountClassificationId: optNumber(applied.classificationId), isActive: optBool(applied.active) });
   const rows = list.data?.data ?? [];
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selected = rows.find((g) => g.id === selectedId) ?? null;
+  const accounts = useGetLedgerAccountsQuery({ perPage: 10, accountGroupId: selected?.id ?? 0 }, { skip: !selected });
 
   usePageCommand("new", () =>
     canManage ? setForm({ open: true, editing: null }) : dispatch(showToast({ variant: "error", title: "Not allowed", description: "You need the account_groups.manage permission." })),
@@ -79,7 +97,6 @@ export function AccountGroupsView() {
       ),
     },
     { key: "class", header: "Account Class", cell: (g) => g.account_classification?.name ?? "—" },
-    { key: "parent", header: "Parent Group", hideOnMobile: true, cell: (g) => (g.parent ? `${g.parent.code} – ${g.parent.name}` : "—") },
     { key: "description", header: "Description", hideOnMobile: true, cell: (g) => <span className="line-clamp-2 text-neutral-600">{g.description ?? "—"}</span> },
     { key: "status", header: "Status", align: "center", cell: (g) => <ActiveBadge active={g.is_active} /> },
   ];
@@ -97,51 +114,86 @@ export function AccountGroupsView() {
           setPage(1);
         }}
       >
-        <FormInput label="Group Code / Name" placeholder="e.g. Cash on Hand" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
+        <FormInput label="Account Group Code / Name" placeholder="Search group code or name…" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
         <FormSelect label="Account Class" placeholder="All Classes" options={classOptions} value={draft.classificationId} onChange={(e) => setDraft({ ...draft, classificationId: e.target.value })} />
         <FormSelect label="Status" placeholder="All" options={ACTIVE_OPTIONS} value={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.value })} />
       </RefFilterCard>
 
-      <SectionCard
-        title="Account Groups"
-        icon={FolderTree}
-        bodyClassName="p-0"
-        actions={
-          <span className="text-xs text-neutral-600">
-            Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
-          </span>
-        }
-      >
-        {list.error && !list.data ? (
-          <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
-        ) : (
-          <DataTable
-            data={rows}
-            columns={columns}
-            getRowId={(g) => String(g.id)}
-            caption="Account groups"
-            loading={list.isLoading}
-            fetching={list.isFetching}
-            pageSize={REF_PAGE_SIZE}
-            page={page}
-            onPageChange={setPage}
-            server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
-            emptyState={<EmptyState icon={FolderTree} title="No account groups match your filters" />}
-            rowActions={
-              canManage
-                ? (g) => (
-                    <RowButtons
-                      label={g.name}
-                      onEdit={() => setForm({ open: true, editing: g })}
-                      onDelete={() => setDeleting({ id: g.id, label: `${g.code} – ${g.name}` })}
-                      deleteBlocked={g.is_system ? "System groups cannot be deleted" : undefined}
-                    />
-                  )
-                : undefined
+      <RefSplit>
+        <SectionCard
+          title="Account Groups"
+          icon={FolderTree}
+          bodyClassName="p-0"
+          actions={
+            <span className="text-xs text-neutral-600">
+              Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
+            </span>
+          }
+        >
+          {list.error && !list.data ? (
+            <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
+          ) : (
+            <DataTable
+              data={rows}
+              columns={columns}
+              getRowId={(g) => String(g.id)}
+              caption="Account groups"
+              loading={list.isLoading}
+              fetching={list.isFetching}
+              pageSize={REF_PAGE_SIZE}
+              page={page}
+              onPageChange={setPage}
+              server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
+              onRowClick={(g) => setSelectedId(g.id)}
+              selectedId={selected ? String(selected.id) : null}
+              emptyState={<EmptyState icon={FolderTree} title="No account groups match your filters" />}
+              rowActions={
+                canManage
+                  ? (g) => (
+                      <RowButtons
+                        label={g.name}
+                        onEdit={() => setForm({ open: true, editing: g })}
+                        onDelete={() => setDeleting({ id: g.id, label: `${g.code} – ${g.name}` })}
+                        deleteBlocked={g.is_system ? "System groups cannot be deleted" : undefined}
+                      />
+                    )
+                  : undefined
+              }
+            />
+          )}
+        </SectionCard>
+
+        <div className="space-y-4">
+          <RefDetails
+            title="Account Group Details"
+            noun="group"
+            rows={
+              selected
+                ? [
+                    ["Group Code", <span key="c" className="font-mono">{selected.code}</span>],
+                    ["Group Name", selected.name],
+                    ["Account Class", selected.account_classification ? `${selected.account_classification.code} – ${selected.account_classification.name}` : "—"],
+                    ["Account Type", selected.account_classification?.account_type?.name ?? "—"],
+                    ["Parent Group", selected.parent ? `${selected.parent.code} – ${selected.parent.name}` : "—"],
+                    ["Description", selected.description ?? "—"],
+                    ["Status", <ActiveBadge key="s" active={selected.is_active} />],
+                  ]
+                : null
             }
           />
-        )}
-      </SectionCard>
+          {selected && (
+            <RefChildList
+              title="Accounts under this Group"
+              icon={ListTree}
+              total={accounts.data?.meta.total}
+              loading={accounts.isLoading}
+              columns={["Account Code", "Account Title"]}
+              rows={accounts.data?.data ?? []}
+              empty="No agency accounts are filed under this group yet."
+            />
+          )}
+        </div>
+      </RefSplit>
 
       <GroupFormModal open={form.open} editing={form.editing} classOptions={classOptions} onClose={() => setForm({ open: false, editing: null })} />
       <DeleteDialog target={deleting} noun="Account group" onClose={() => setDeleting(null)} loading={removeState.isLoading} run={(id) => remove(id)} />

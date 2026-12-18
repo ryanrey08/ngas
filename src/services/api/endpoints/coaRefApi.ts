@@ -1,4 +1,5 @@
 import type {
+  NormalBalance,
   AccountClassification,
   AccountClassificationInput,
   AccountGroup,
@@ -37,6 +38,9 @@ const base = (q: CoaRefQuery) => ({ page: q.page, per_page: q.perPage, search: q
 
 const AUDIT: Tag = { type: "CoaAuditLog", id: LIST };
 
+export interface AccountTypeQuery extends CoaRefQuery {
+  normalBalance?: NormalBalance;
+}
 export interface AccountClassificationQuery extends CoaRefQuery {
   accountTypeId?: number;
   isActive?: boolean;
@@ -48,6 +52,9 @@ export interface AccountGroupQuery extends CoaRefQuery {
 }
 export interface LedgerAccountQuery extends CoaRefQuery {
   isActive?: boolean;
+  accountGroupId?: number;
+  accountClassificationId?: number;
+  accountTypeId?: number;
 }
 export interface CoaMappingQuery extends CoaRefQuery {
   /** true: only mappings in force today. */
@@ -68,8 +75,8 @@ export interface CoaAuditLogQuery extends CoaRefQuery {
 export const coaRefApi = api.injectEndpoints({
   endpoints: (build) => ({
     // ── Account types ──────────────────────────────────────────────────────────
-    getAccountTypes: build.query<Paginated<AccountType>, CoaRefQuery>({
-      query: (q) => ({ url: `${BASE}/account-types`, params: clean(base(q)) }),
+    getAccountTypes: build.query<Paginated<AccountType>, AccountTypeQuery>({
+      query: (q) => ({ url: `${BASE}/account-types`, params: clean({ ...base(q), normal_balance: q.normalBalance }) }),
       providesTags: (r) => listTags("AccountType", r?.data, (t) => String(t.id)),
     }),
     createAccountType: build.mutation<AccountType, AccountTypeInput>({
@@ -134,7 +141,7 @@ export const coaRefApi = api.injectEndpoints({
 
     // ── Agency (legacy) accounts: read-only here, for the mapping picker ──────
     getLedgerAccounts: build.query<Paginated<LedgerAccount>, LedgerAccountQuery>({
-      query: (q) => ({ url: `${BASE}/accounts`, params: clean({ ...base(q), is_active: q.isActive }) }),
+      query: (q) => ({ url: `${BASE}/accounts`, params: clean({ ...base(q), is_active: q.isActive, account_group_id: q.accountGroupId, account_classification_id: q.accountClassificationId, account_type_id: q.accountTypeId }) }),
       providesTags: (r) => listTags("LedgerAccount", r?.data, (a) => String(a.id)),
     }),
 

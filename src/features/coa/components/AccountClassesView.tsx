@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Landmark, Save, X } from "lucide-react";
+import { Landmark, Layers, Save, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -21,13 +21,30 @@ import {
   useCreateAccountClassificationMutation,
   useDeleteAccountClassificationMutation,
   useGetAccountClassificationsQuery,
+  useGetAccountGroupsQuery,
   useGetAccountTypesQuery,
   useUpdateAccountClassificationMutation,
 } from "@/services/api/endpoints/coaRefApi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { showToast } from "@/store/slices/uiSlice";
 import type { AccountClassification } from "../coaRefTypes";
-import { ACTIVE_OPTIONS, ActiveBadge, DeleteDialog, REF_PAGE_SIZE, RefFilterCard, RowButtons, SystemTag, balanceLabel, optBool, optNumber, useSaveErrorHandler } from "./CoaRefShared";
+import {
+  ACTIVE_OPTIONS,
+  ActiveBadge,
+  DeleteDialog,
+  REF_PAGE_SIZE,
+  RefChildList,
+  RefDetails,
+  RefFilterCard,
+  RefSplit,
+  RowButtons,
+  SystemTag,
+  balanceLabel,
+  financialStatement,
+  optBool,
+  optNumber,
+  useSaveErrorHandler,
+} from "./CoaRefShared";
 
 const EMPTY = { search: "", accountTypeId: "", active: "" };
 
@@ -47,6 +64,9 @@ export function AccountClassesView() {
   const typeOptions = (types.data?.data ?? []).map((t) => ({ value: String(t.id), label: `${t.code} – ${t.name}` }));
   const list = useGetAccountClassificationsQuery({ page, perPage: REF_PAGE_SIZE, search: applied.search, accountTypeId: optNumber(applied.accountTypeId), isActive: optBool(applied.active) });
   const rows = list.data?.data ?? [];
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selected = rows.find((c) => c.id === selectedId) ?? null;
+  const groups = useGetAccountGroupsQuery({ perPage: 10, accountClassificationId: selected?.id ?? 0 }, { skip: !selected });
 
   usePageCommand("new", () =>
     canManage ? setForm({ open: true, editing: null }) : dispatch(showToast({ variant: "error", title: "Not allowed", description: "You need the account_classifications.manage permission." })),
@@ -54,7 +74,7 @@ export function AccountClassesView() {
   usePageCommand("export", () => {
     downloadCsv(
       "engas-account-classes.csv",
-      rows.map((c) => ({ "Class Code": c.code, "Class Name": c.name, "Account Type": c.account_type?.name ?? "", "Normal Balance": balanceLabel(c.account_type?.normal_balance), Description: c.description ?? "", Status: c.is_active ? "Active" : "Inactive" })),
+      rows.map((c) => ({ "Class Code": c.code, "Class Name": c.name, "Account Type": c.account_type?.name ?? "", "Financial Statement": financialStatement(c.account_type?.code), "Normal Balance": balanceLabel(c.account_type?.normal_balance), Description: c.description ?? "", Status: c.is_active ? "Active" : "Inactive" })),
     );
     dispatch(showToast({ variant: "success", title: "Account classes exported", description: `${rows.length} rows (this page)` }));
   });
@@ -72,7 +92,7 @@ export function AccountClassesView() {
       ),
     },
     { key: "type", header: "Account Type", cell: (c) => c.account_type?.name ?? "—" },
-    { key: "normal", header: "Normal Balance", cell: (c) => balanceLabel(c.account_type?.normal_balance) },
+    { key: "statement", header: "Financial Statement", hideOnMobile: true, cell: (c) => financialStatement(c.account_type?.code) },
     { key: "description", header: "Description", hideOnMobile: true, cell: (c) => <span className="line-clamp-2 text-neutral-600">{c.description ?? "—"}</span> },
     { key: "status", header: "Status", align: "center", cell: (c) => <ActiveBadge active={c.is_active} /> },
   ];
@@ -90,51 +110,86 @@ export function AccountClassesView() {
           setPage(1);
         }}
       >
-        <FormInput label="Class Code / Name" placeholder="e.g. Cash" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
+        <FormInput label="Account Class Code / Name" placeholder="Search class code or name…" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
         <FormSelect label="Account Type" placeholder="All Types" options={typeOptions} value={draft.accountTypeId} onChange={(e) => setDraft({ ...draft, accountTypeId: e.target.value })} />
         <FormSelect label="Status" placeholder="All" options={ACTIVE_OPTIONS} value={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.value })} />
       </RefFilterCard>
 
-      <SectionCard
-        title="Account Classes"
-        icon={Landmark}
-        bodyClassName="p-0"
-        actions={
-          <span className="text-xs text-neutral-600">
-            Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
-          </span>
-        }
-      >
-        {list.error && !list.data ? (
-          <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
-        ) : (
-          <DataTable
-            data={rows}
-            columns={columns}
-            getRowId={(c) => String(c.id)}
-            caption="Account classes"
-            loading={list.isLoading}
-            fetching={list.isFetching}
-            pageSize={REF_PAGE_SIZE}
-            page={page}
-            onPageChange={setPage}
-            server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
-            emptyState={<EmptyState icon={Landmark} title="No account classes match your filters" />}
-            rowActions={
-              canManage
-                ? (c) => (
-                    <RowButtons
-                      label={c.name}
-                      onEdit={() => setForm({ open: true, editing: c })}
-                      onDelete={() => setDeleting({ id: c.id, label: `${c.code} – ${c.name}` })}
-                      deleteBlocked={c.is_system ? "System classes cannot be deleted" : undefined}
-                    />
-                  )
-                : undefined
+      <RefSplit>
+        <SectionCard
+          title="Account Classes"
+          icon={Landmark}
+          bodyClassName="p-0"
+          actions={
+            <span className="text-xs text-neutral-600">
+              Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
+            </span>
+          }
+        >
+          {list.error && !list.data ? (
+            <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
+          ) : (
+            <DataTable
+              data={rows}
+              columns={columns}
+              getRowId={(c) => String(c.id)}
+              caption="Account classes"
+              loading={list.isLoading}
+              fetching={list.isFetching}
+              pageSize={REF_PAGE_SIZE}
+              page={page}
+              onPageChange={setPage}
+              server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
+              onRowClick={(c) => setSelectedId(c.id)}
+              selectedId={selected ? String(selected.id) : null}
+              emptyState={<EmptyState icon={Landmark} title="No account classes match your filters" />}
+              rowActions={
+                canManage
+                  ? (c) => (
+                      <RowButtons
+                        label={c.name}
+                        onEdit={() => setForm({ open: true, editing: c })}
+                        onDelete={() => setDeleting({ id: c.id, label: `${c.code} – ${c.name}` })}
+                        deleteBlocked={c.is_system ? "System classes cannot be deleted" : undefined}
+                      />
+                    )
+                  : undefined
+              }
+            />
+          )}
+        </SectionCard>
+
+        <div className="space-y-4">
+          <RefDetails
+            title="Account Class Details"
+            noun="class"
+            rows={
+              selected
+                ? [
+                    ["Class Code", <span key="c" className="font-mono">{selected.code}</span>],
+                    ["Class Name", selected.name],
+                    ["Account Type", selected.account_type ? `${selected.account_type.code} – ${selected.account_type.name}` : "—"],
+                    ["Financial Statement", financialStatement(selected.account_type?.code)],
+                    ["Normal Balance", balanceLabel(selected.account_type?.normal_balance)],
+                    ["Description", selected.description ?? "—"],
+                    ["Status", <ActiveBadge key="s" active={selected.is_active} />],
+                  ]
+                : null
             }
           />
-        )}
-      </SectionCard>
+          {selected && (
+            <RefChildList
+              title="Account Groups under this Class"
+              icon={Layers}
+              total={groups.data?.meta.total}
+              loading={groups.isLoading}
+              columns={["Group Code", "Group Name"]}
+              rows={groups.data?.data ?? []}
+              empty="No account groups under this class yet."
+            />
+          )}
+        </div>
+      </RefSplit>
 
       <ClassFormModal open={form.open} editing={form.editing} typeOptions={typeOptions} onClose={() => setForm({ open: false, editing: null })} />
       <DeleteDialog target={deleting} noun="Account class" onClose={() => setDeleting(null)} loading={removeState.isLoading} run={(id) => remove(id)} />

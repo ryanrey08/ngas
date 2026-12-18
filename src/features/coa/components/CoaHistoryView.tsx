@@ -1,12 +1,11 @@
 "use client";
 
-import { History } from "lucide-react";
+import { CircleAlert, Eye, History } from "lucide-react";
 import { useState } from "react";
 import { DatePicker, FormInput, FormSelect } from "@/components/forms";
 import { DataTable, type Column } from "@/components/tables/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
-import { Modal } from "@/components/ui/Modal";
 import { SectionCard } from "@/components/ui/SectionCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { usePageCommand } from "@/hooks/usePageCommand";
@@ -16,7 +15,7 @@ import { useGetCoaAuditLogsQuery } from "@/services/api/endpoints/coaRefApi";
 import { useAppDispatch } from "@/store/hooks";
 import { showToast } from "@/store/slices/uiSlice";
 import { COA_AUDIT_ACTION_LABELS, COA_AUDIT_SUBJECT_LABELS, type CoaAuditAction, type CoaAuditLog, type CoaAuditSubject } from "../coaRefTypes";
-import { REF_PAGE_SIZE, RefFilterCard } from "./CoaRefShared";
+import { REF_PAGE_SIZE, RefFilterCard, RefSplit } from "./CoaRefShared";
 
 const EMPTY = { search: "", recordType: "", action: "", from: "", to: "" };
 const SUBJECT_OPTIONS = Object.entries(COA_AUDIT_SUBJECT_LABELS).map(([value, label]) => ({ value, label }));
@@ -25,7 +24,9 @@ const ACTION_TONE = { created: "green", updated: "blue", deleted: "red" } as con
 
 const changedFields = (l: CoaAuditLog) => (Array.isArray(l.changes) ? [] : Object.keys(l.changes));
 const show = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
-const when = (iso: string) => new Date(iso).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "medium" });
+const affected = (l: CoaAuditLog) => [l.record.code, l.record.name].filter(Boolean).join(" – ") || "—";
+const summary = (l: CoaAuditLog) => l.remarks ?? `${l.action_label} ${l.record.type_label.toLowerCase()}.`;
 
 /** History / Audit Trail tab: `GET /chart-of-accounts/audit-logs` (read-only; entries come from the backend's domain events). */
 export function CoaHistoryView() {
@@ -51,37 +52,40 @@ export function CoaHistoryView() {
     downloadCsv(
       "engas-coa-audit-trail.csv",
       rows.map((l) => ({
-        "Date / Time": l.created_at,
-        Record: l.record.type_label,
-        Code: l.record.code ?? "",
-        Name: l.record.name ?? "",
-        Action: l.action_label,
-        "Fields Changed": changedFields(l).join(", "),
+        "Date & Time": l.created_at,
         User: l.user?.name ?? "System",
-        Remarks: l.remarks ?? "",
+        Module: l.record.type_label,
+        Activity: l.action_label,
+        Description: summary(l),
+        "Affected Record": affected(l),
+        "Fields Changed": changedFields(l).join(", "),
       })),
     );
     dispatch(showToast({ variant: "success", title: "Audit trail exported", description: `${rows.length} rows (this page)` }));
   });
 
   const columns: Column<CoaAuditLog>[] = [
-    { key: "date", header: "Date / Time", cell: (l) => <span className="whitespace-nowrap">{when(l.created_at)}</span> },
-    { key: "record", header: "Record", cell: (l) => l.record.type_label },
-    { key: "code", header: "Code", cell: (l) => <span className="font-mono">{l.record.code ?? "—"}</span> },
-    { key: "name", header: "Name", cell: (l) => <span className="font-semibold">{l.record.name ?? "—"}</span> },
-    { key: "action", header: "Action", align: "center", cell: (l) => <StatusBadge status={l.action_label} tone={ACTION_TONE[l.action]} /> },
+    { key: "date", header: "Date & Time", cell: (l) => <span className="whitespace-nowrap">{when(l.created_at)}</span> },
+    { key: "user", header: "User", cell: (l) => l.user?.name ?? "System" },
+    { key: "module", header: "Module", cell: (l) => l.record.type_label },
+    { key: "action", header: "Activity", align: "center", cell: (l) => <StatusBadge status={l.action_label} tone={ACTION_TONE[l.action]} /> },
     {
-      key: "fields",
-      header: "Fields Changed",
+      key: "description",
+      header: "Description",
       hideOnMobile: true,
       cell: (l) => {
         const f = changedFields(l);
-        return <span className="line-clamp-2 text-neutral-600">{f.length ? f.join(", ") : "—"}</span>;
+        return (
+          <span className="line-clamp-2 text-neutral-600">
+            {summary(l)}
+            {f.length ? ` (${f.join(", ")})` : ""}
+          </span>
+        );
       },
     },
-    { key: "user", header: "User", cell: (l) => l.user?.name ?? "System" },
-    { key: "remarks", header: "Remarks", hideOnMobile: true, cell: (l) => <span className="line-clamp-2 text-neutral-600">{l.remarks ?? "—"}</span> },
+    { key: "record", header: "Affected Record", cell: (l) => <span className="line-clamp-2">{affected(l)}</span> },
   ];
+
 
   return (
     <>
@@ -98,47 +102,78 @@ export function CoaHistoryView() {
           setPage(1);
         }}
       >
-        <FormInput label="Code / Name / Remarks" placeholder="e.g. 1-01-01-010" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
-        <FormSelect label="Record" placeholder="All records" options={SUBJECT_OPTIONS} value={draft.recordType} onChange={(e) => setDraft({ ...draft, recordType: e.target.value })} />
-        <FormSelect label="Action" placeholder="All actions" options={ACTION_OPTIONS} value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })} />
+        <FormInput label="Affected Record" placeholder="Search RCA code, account title, or reference…" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
+        <FormSelect label="Module" placeholder="All Modules" options={SUBJECT_OPTIONS} value={draft.recordType} onChange={(e) => setDraft({ ...draft, recordType: e.target.value })} />
+        <FormSelect label="Activity" placeholder="All Activities" options={ACTION_OPTIONS} value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })} />
         <DatePicker label="From" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
         <DatePicker label="To" value={draft.to} error={datesBad ? "Must be on or after From" : undefined} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
       </RefFilterCard>
 
-      <SectionCard
-        title="Audit Trail"
-        icon={History}
-        bodyClassName="p-0"
-        actions={
-          <span className="text-xs text-neutral-600">
-            Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
-          </span>
-        }
-      >
-        {list.error && !list.data ? (
-          <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
-        ) : (
-          <DataTable
-            data={rows}
-            columns={columns}
-            getRowId={(l) => String(l.id)}
-            caption="Chart of accounts audit trail"
-            loading={list.isLoading}
-            fetching={list.isFetching}
-            pageSize={REF_PAGE_SIZE}
-            page={page}
-            onPageChange={setPage}
-            server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
-            onRowClick={setOpen}
-            selectedId={open ? String(open.id) : null}
-            emptyState={<EmptyState icon={History} title="No changes match your filters" />}
-          />
-        )}
-      </SectionCard>
+      <RefSplit>
+        <SectionCard
+          title="Audit Trail Logs"
+          icon={History}
+          bodyClassName="p-0"
+          actions={
+            <span className="text-xs text-neutral-600">
+              Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
+            </span>
+          }
+        >
+          {list.error && !list.data ? (
+            <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
+          ) : (
+            <DataTable
+              data={rows}
+              columns={columns}
+              getRowId={(l) => String(l.id)}
+              caption="Chart of accounts audit trail"
+              loading={list.isLoading}
+              fetching={list.isFetching}
+              pageSize={REF_PAGE_SIZE}
+              page={page}
+              onPageChange={setPage}
+              server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
+              onRowClick={setOpen}
+              selectedId={open ? String(open.id) : null}
+              emptyState={<EmptyState icon={History} title="No changes match your filters" />}
+              rowActions={(l) => (
+                <button type="button" aria-label={`View log ${l.id}`} title="View" className="rounded p-1 text-neutral-600 hover:bg-neutral-100" onClick={() => setOpen(l)}>
+                  <Eye className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              )}
+            />
+          )}
+        </SectionCard>
 
-      <Modal open={open !== null} onClose={() => setOpen(null)} size="lg" title={open ? `${open.record.type_label} ${open.action_label.toLowerCase()}` : ""} description={open ? `${open.record.code ?? ""} ${open.record.name ?? ""} · ${when(open.created_at)} · ${open.user?.name ?? "System"}` : undefined}>
-        {open && <AuditDetail log={open} />}
-      </Modal>
+        <SectionCard title="Audit Trail Details" icon={CircleAlert}>
+          {open === null ? (
+            <p className="text-xs text-neutral-500">Select a log entry to view its details.</p>
+          ) : (
+            <div className="space-y-3">
+              <dl className="grid grid-cols-[minmax(0,110px)_1fr] gap-y-1.5 text-xs">
+                {(
+                  [
+                    ["Log ID", String(open.id)],
+                    ["Date & Time", when(open.created_at)],
+                    ["User", open.user?.name ?? "System"],
+                    ["Module", open.record.type_label],
+                    ["Activity", <StatusBadge key="a" status={open.action_label} tone={ACTION_TONE[open.action]} />],
+                    ["Affected Record", affected(open)],
+                    ["Description", summary(open)],
+                  ] as const
+                ).map(([k, v]) => (
+                  <div key={k} className="contents">
+                    <dt className="font-semibold text-neutral-600">{k}</dt>
+                    <dd className="text-ink-900">: {v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <AuditDetail log={open} />
+            </div>
+          )}
+        </SectionCard>
+      </RefSplit>
     </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Save, Shapes, X } from "lucide-react";
+import { Layers, Save, Shapes, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -18,25 +18,44 @@ import { usePageCommand } from "@/hooks/usePageCommand";
 import { downloadCsv } from "@/lib/utils";
 import { errorMessage } from "@/services/api/errors";
 import { useCreateAccountTypeMutation, useDeleteAccountTypeMutation, useGetAccountTypesQuery, useUpdateAccountTypeMutation } from "@/services/api/endpoints/coaRefApi";
+import { useGetRcaAccountsQuery } from "@/services/api/endpoints/rcaApi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { showToast } from "@/store/slices/uiSlice";
-import type { AccountType } from "../coaRefTypes";
-import { DeleteDialog, NORMAL_BALANCE_OPTIONS, REF_PAGE_SIZE, RefFilterCard, RowButtons, balanceLabel, useSaveErrorHandler } from "./CoaRefShared";
+import type { AccountType, NormalBalance } from "../coaRefTypes";
+import {
+  DeleteDialog,
+  NORMAL_BALANCE_OPTIONS,
+  REF_PAGE_SIZE,
+  RefChildList,
+  RefDetails,
+  RefFilterCard,
+  RefSplit,
+  RowButtons,
+  accountNature,
+  balanceLabel,
+  financialStatement,
+  useSaveErrorHandler,
+} from "./CoaRefShared";
+
+const EMPTY = { search: "", balance: "" };
 
 /** Account Types tab: `GET/POST/PATCH/DELETE /chart-of-accounts/account-types`. */
 export function AccountTypesView() {
   const dispatch = useAppDispatch();
   const user = useAppSelector(selectCurrentUser);
   const canManage = userCan(user, "account_types.manage");
-  const [draft, setDraft] = useState("");
-  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState(EMPTY);
+  const [applied, setApplied] = useState(EMPTY);
   const [page, setPage] = useState(1);
   const [form, setForm] = useState<{ open: boolean; editing: AccountType | null }>({ open: false, editing: null });
   const [deleting, setDeleting] = useState<{ id: number; label: string } | null>(null);
   const [remove, removeState] = useDeleteAccountTypeMutation();
 
-  const list = useGetAccountTypesQuery({ page, perPage: REF_PAGE_SIZE, search });
+  const list = useGetAccountTypesQuery({ page, perPage: REF_PAGE_SIZE, search: applied.search, normalBalance: (applied.balance || undefined) as NormalBalance | undefined });
   const rows = list.data?.data ?? [];
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selected = rows.find((t) => t.id === selectedId) ?? null;
+  const accounts = useGetRcaAccountsQuery({ perPage: 5, accountTypeId: selected?.id ?? 0, sort: "code" }, { skip: !selected });
 
   usePageCommand("new", () =>
     canManage ? setForm({ open: true, editing: null }) : dispatch(showToast({ variant: "error", title: "Not allowed", description: "You need the account_types.manage permission." })),
@@ -44,7 +63,7 @@ export function AccountTypesView() {
   usePageCommand("export", () => {
     downloadCsv(
       "engas-account-types.csv",
-      rows.map((t) => ({ "Type Code": t.code, "Type Name": t.name, "Normal Balance": balanceLabel(t.normal_balance), Description: t.description ?? "", "Sort Order": t.sort_order })),
+      rows.map((t) => ({ "Type Code": t.code, "Type Name": t.name, Nature: accountNature(t.code), "Normal Balance": balanceLabel(t.normal_balance), "Financial Statement": financialStatement(t.code), Description: t.description ?? "", "Sort Order": t.sort_order })),
     );
     dispatch(showToast({ variant: "success", title: "Account types exported", description: `${rows.length} rows (this page)` }));
   });
@@ -52,61 +71,98 @@ export function AccountTypesView() {
   const columns: Column<AccountType>[] = [
     { key: "code", header: "Type Code", cell: (t) => <span className="font-mono">{t.code}</span> },
     { key: "name", header: "Type Name", cell: (t) => <span className="font-semibold">{t.name}</span> },
+    { key: "nature", header: "Nature", hideOnMobile: true, cell: (t) => accountNature(t.code) },
     { key: "normal_balance", header: "Normal Balance", cell: (t) => t.normal_balance_label || balanceLabel(t.normal_balance) },
     { key: "description", header: "Description", cell: (t) => <span className="line-clamp-2 text-neutral-600">{t.description ?? "—"}</span> },
-    { key: "sort_order", header: "Order", align: "center", hideOnMobile: true },
+    { key: "statement", header: "Financial Statement", hideOnMobile: true, cell: (t) => financialStatement(t.code) },
   ];
 
   return (
     <>
       <RefFilterCard
-        columns="lg:grid-cols-[minmax(0,1fr)_auto]"
+        columns="lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto]"
         onSubmit={() => {
-          setSearch(draft.trim());
+          setApplied({ ...draft, search: draft.search.trim() });
           setPage(1);
         }}
         onReset={() => {
-          setDraft("");
-          setSearch("");
+          setDraft(EMPTY);
+          setApplied(EMPTY);
           setPage(1);
         }}
       >
-        <FormInput label="Type Code / Name" placeholder="e.g. Assets" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <FormInput label="Account Type Code / Name" placeholder="Search type code or name…" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
+        <FormSelect label="Normal Balance" placeholder="All" options={NORMAL_BALANCE_OPTIONS} value={draft.balance} onChange={(e) => setDraft({ ...draft, balance: e.target.value })} />
       </RefFilterCard>
 
-      <SectionCard
-        title="Account Types"
-        icon={Shapes}
-        bodyClassName="p-0"
-        actions={
-          <span className="text-xs text-neutral-600">
-            Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
-          </span>
-        }
-      >
-        {list.error && !list.data ? (
-          <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
-        ) : (
-          <DataTable
-            data={rows}
-            columns={columns}
-            getRowId={(t) => String(t.id)}
-            caption="Account types"
-            loading={list.isLoading}
-            fetching={list.isFetching}
-            pageSize={REF_PAGE_SIZE}
-            page={page}
-            onPageChange={setPage}
-            server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
-            emptyState={<EmptyState icon={Shapes} title={search ? "No account types match your search" : "No account types yet"} />}
-            rowActions={
-              canManage
-                ? (t) => <RowButtons label={t.name} onEdit={() => setForm({ open: true, editing: t })} onDelete={() => setDeleting({ id: t.id, label: `${t.code} – ${t.name}` })} />
-                : undefined
+      <RefSplit>
+        <SectionCard
+          title="Account Types"
+          icon={Shapes}
+          bodyClassName="p-0"
+          actions={
+            <span className="text-xs text-neutral-600">
+              Total Records: <b className="text-ink-900">{(list.data?.meta.total ?? 0).toLocaleString()}</b>
+            </span>
+          }
+        >
+          {list.error && !list.data ? (
+            <ErrorState message={errorMessage(list.error)} onRetry={list.refetch} />
+          ) : (
+            <DataTable
+              data={rows}
+              columns={columns}
+              getRowId={(t) => String(t.id)}
+              caption="Account types"
+              loading={list.isLoading}
+              fetching={list.isFetching}
+              pageSize={REF_PAGE_SIZE}
+              page={page}
+              onPageChange={setPage}
+              server={{ total: list.data?.meta.total ?? 0, sort: null, onSortChange: () => undefined }}
+              onRowClick={(t) => setSelectedId(t.id)}
+              selectedId={selected ? String(selected.id) : null}
+              emptyState={<EmptyState icon={Shapes} title={applied.search || applied.balance ? "No account types match your filters" : "No account types yet"} />}
+              rowActions={
+                canManage
+                  ? (t) => <RowButtons label={t.name} onEdit={() => setForm({ open: true, editing: t })} onDelete={() => setDeleting({ id: t.id, label: `${t.code} – ${t.name}` })} />
+                  : undefined
+              }
+            />
+          )}
+        </SectionCard>
+
+        <div className="space-y-4">
+          <RefDetails
+            title="Account Type Details"
+            noun="type"
+            rows={
+              selected
+                ? [
+                    ["Type Code", <span key="c" className="font-mono">{selected.code}</span>],
+                    ["Type Name", selected.name],
+                    ["Nature", accountNature(selected.code)],
+                    ["Normal Balance", selected.normal_balance_label || balanceLabel(selected.normal_balance)],
+                    ["Financial Statement", financialStatement(selected.code)],
+                    ["Description", selected.description ?? "—"],
+                  ]
+                : null
             }
           />
-        )}
-      </SectionCard>
+          {selected && (
+            <RefChildList
+              title="Accounts under this Type"
+              icon={Layers}
+              total={accounts.data?.meta.total}
+              loading={accounts.isLoading}
+              columns={["Account Code", "Account Title"]}
+              rows={accounts.data?.data ?? []}
+              empty="No Revised COA accounts under this type yet."
+              viewAllHref="/coa/accounts"
+            />
+          )}
+        </div>
+      </RefSplit>
 
       <AccountTypeFormModal open={form.open} editing={form.editing} onClose={() => setForm({ open: false, editing: null })} />
       <DeleteDialog target={deleting} noun="Account type" onClose={() => setDeleting(null)} loading={removeState.isLoading} run={(id) => remove(id)} />
