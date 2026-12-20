@@ -72,7 +72,7 @@ type InviteValues = z.infer<typeof inviteSchema>;
 /** `POST /users` — shows the one-time temporary password the backend returns. */
 function InviteUserModal({ open, roles, onClose }: { open: boolean; roles: SystemRole[]; onClose: () => void }) {
   const dispatch = useAppDispatch();
-  const [createUser, { isLoading }] = useCreateUserMutation();
+  const [createUser, { isLoading, reset: resetCreate }] = useCreateUserMutation();
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [tempPassword, setTempPassword] = useState<{ email: string; password: string } | null>(null);
   const { register, handleSubmit, reset, setError, formState: { errors } } = useForm<InviteValues>({ resolver: zodResolver(inviteSchema), defaultValues: { name: "", email: "" } });
@@ -85,11 +85,20 @@ function InviteUserModal({ open, roles, onClose }: { open: boolean; roles: Syste
     }
   }, [open, reset]);
 
+  // The temporary password lives only in this modal's state: drop it (and the mutation's cached
+  // response, which also holds it) as soon as the modal closes.
+  const close = () => {
+    setTempPassword(null);
+    resetCreate();
+    onClose();
+  };
+
   const onValid = async (v: InviteValues) => {
     if (isLoading) return;
     const res = await createUser({ name: v.name, email: v.email, role_ids: roleIds });
     if ("data" in res && res.data) {
       setTempPassword({ email: res.data.data.email, password: res.data.temporary_password });
+      resetCreate();
       dispatch(showToast({ variant: "success", title: "User created", description: res.data.data.email }));
       return;
     }
@@ -102,16 +111,16 @@ function InviteUserModal({ open, roles, onClose }: { open: boolean; roles: Syste
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       dismissible={!isLoading}
       title={tempPassword ? "User created" : "Invite user"}
       icon={<UserPlus />}
       footer={
         tempPassword ? (
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={close}>Done</Button>
         ) : (
           <>
-            <Button variant="outline" onClick={onClose} disabled={isLoading} className="sm:mr-auto">
+            <Button variant="outline" onClick={close} disabled={isLoading} className="sm:mr-auto">
               Cancel
             </Button>
             <Button variant="success" type="submit" form="invite-user-form" loading={isLoading} leftIcon={<UserPlus />}>
