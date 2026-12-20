@@ -4,7 +4,7 @@ import { Bell, CheckCheck, CircleCheck, Info, TriangleAlert } from "lucide-react
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { useClickOutside } from "@/hooks/useClickOutside";
-import { cn, formatRelativeTime } from "@/lib/utils";
+import { cn, formatRelativeTime, isSafeInternalPath } from "@/lib/utils";
 import { useGetNotificationsQuery, useMarkAllNotificationsReadMutation, useMarkNotificationReadMutation } from "@/services/api/endpoints/notificationsApi";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 
@@ -94,7 +94,7 @@ export function NotificationDropdown() {
               };
               return (
                 <li key={n.id}>
-                  {n.href ? (
+                  {isSafeInternalPath(n.href) ? (
                     <Link href={n.href} onClick={onClick} className="block hover:bg-neutral-50">
                       {body}
                     </Link>

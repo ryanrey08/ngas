@@ -17,6 +17,20 @@ import { TAG_TYPES } from "@/services/api/apiTags";
 import uiReducer, { setInstitution } from "./slices/uiSlice";
 import storage from "./storage";
 
+/** BroadcastChannel shared by the app's tabs for sign-out (see StoreProvider). */
+export const AUTH_CHANNEL = "ngas-auth";
+
+function broadcastSignOut() {
+  if (typeof BroadcastChannel === "undefined") return;
+  try {
+    const channel = new BroadcastChannel(AUTH_CHANNEL);
+    channel.postMessage("signed-out");
+    channel.close();
+  } catch {
+    // Not supported (old browser / restricted context): other tabs sign out on their next request.
+  }
+}
+
 /**
  * State ownership:
  *  - api (RTK Query): ALL server data — lists, records, dashboards, notifications, reports, users.
@@ -49,6 +63,13 @@ function createApiListeners() {
     matcher: isAnyOf(logout.fulfilled, sessionExpired),
     effect: (_, { dispatch }) => {
       dispatch(api.util.resetApiState());
+    },
+  });
+  // Signed out in this tab: tell the app's other open tabs, so they drop the user's data too.
+  listener.startListening({
+    actionCreator: logout.fulfilled,
+    effect: () => {
+      broadcastSignOut();
     },
   });
   // Switched agency/institution: every cached query belongs to the previous one, so refetch it.

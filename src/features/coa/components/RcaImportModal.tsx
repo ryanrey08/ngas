@@ -18,6 +18,20 @@ import type { RcaImport, RcaImportAction, RcaImportRowQuery } from "../rcaTypes"
 
 const ROWS_PER_PAGE = 25;
 
+/** Same limits the backend enforces on the import (`.xlsx`, up to 5 MB); checked here first so a wrong file never leaves the browser. */
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** Returns why the chosen file can't be imported, or null when it may be uploaded. */
+function importFileProblem(file: File): string | null {
+  if (!/\.xlsx$/i.test(file.name)) return "Choose an Excel workbook (.xlsx).";
+  // Some systems report no type for .xlsx; an explicit different type is refused.
+  if (file.type && file.type !== XLSX_MIME) return "Choose an Excel workbook (.xlsx).";
+  if (file.size === 0) return "The selected file is empty.";
+  if (file.size > MAX_IMPORT_BYTES) return "The workbook is larger than 5 MB.";
+  return null;
+}
+
 type View = "review" | "all" | "insert" | "update" | "null";
 const VIEWS: Array<{ key: View; label: string; query: Partial<RcaImportRowQuery> }> = [
   { key: "review", label: "Needs review", query: { review: true } },
@@ -64,6 +78,11 @@ export function RcaImportModal({ open, onClose }: { open: boolean; onClose: () =
 
   const onUpload = async () => {
     if (!file || busy) return;
+    const problem = importFileProblem(file);
+    if (problem) {
+      setUploadError(problem);
+      return;
+    }
     setUploadError(null);
     const res = await upload(file);
     if ("data" in res && res.data) {
@@ -129,11 +148,15 @@ export function RcaImportModal({ open, onClose }: { open: boolean; onClose: () =
             <span className="text-xs text-neutral-500">{file ? `${(file.size / 1024).toFixed(1)} KB` : "Nothing is written until you review the preview and commit."}</span>
             <input
               type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept={`.xlsx,${XLSX_MIME}`}
               className="sr-only"
               onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
-                setUploadError(null);
+                const chosen = e.target.files?.[0] ?? null;
+                const problem = chosen ? importFileProblem(chosen) : null;
+                setFile(problem ? null : chosen);
+                setUploadError(problem);
+                // Lets the same file be picked again after fixing it.
+                e.target.value = "";
               }}
             />
           </label>

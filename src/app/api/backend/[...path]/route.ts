@@ -1,5 +1,5 @@
-import type { NextRequest } from "next/server";
-import { callBackend, clearTokenCookie, problem, readToken, rejectCrossSite, relay, unreachable } from "@/lib/server/backend";
+import { NextResponse, type NextRequest } from "next/server";
+import { callBackend, clearTokenCookie, problem, readBody, readToken, rejectCrossSite, relay, unreachable } from "@/lib/server/backend";
 
 export const dynamic = "force-dynamic";
 
@@ -28,11 +28,14 @@ async function handle(req: NextRequest, ctx: Ctx) {
   // No cookie: answer like the backend would, without a round trip.
   if (!token) return problem(401, "unauthenticated", "Authentication is required.");
 
+  const body = hasBody ? await readBody(req) : null;
+  if (body instanceof NextResponse) return body;
+
   const result = await callBackend(req, `/${path.join("/")}${req.nextUrl.search}`, {
     method,
     token,
     contentType: hasBody ? req.headers.get("content-type") : null,
-    body: hasBody ? await req.arrayBuffer() : null,
+    body,
     institutionId: req.headers.get("x-institution-id"),
   });
   if ("error" in result) return unreachable(result.error);

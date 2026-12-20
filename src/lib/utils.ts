@@ -74,16 +74,43 @@ export function generateId(prefix = "id"): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 }
 
+/**
+ * Whether `path` is a same-origin, app-relative path such as `/coa/accounts?page=2`.
+ * Rejects protocol-relative (`//evil.com`) and backslash (`/\\evil.com`, which browsers treat as
+ * `//evil.com`) forms, control characters, and anything that resolves to another origin.
+ */
+export function isSafeInternalPath(path: string | null | undefined): path is string {
+  if (!path || path.length > 2048 || !path.startsWith("/")) return false;
+  if (path.startsWith("//") || path.includes("\\")) return false;
+  if (/[\u0000-\u001f\u007f]/.test(path)) return false;
+  try {
+    const base = "http://ngas.invalid";
+    return new URL(path, base).origin === base;
+  } catch {
+    return false;
+  }
+}
+
 /** Only allow same-origin relative redirects (prevents open redirects via ?from=). */
 export function safeRedirectPath(path: string | null | undefined, fallback: string): string {
-  if (!path || !path.startsWith("/") || path.startsWith("//")) return fallback;
-  return path;
+  return isSafeInternalPath(path) ? path : fallback;
+}
+
+/**
+ * Neutralises spreadsheet formulas in exported text (CSV injection): a cell that starts with
+ * `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'` so Excel shows it as text.
+ * Plain numbers (including negative amounts such as "-1,250.00") are left as they are.
+ */
+export function csvSafeCell(value: string | number): string {
+  if (typeof value === "number") return String(value);
+  if (/^[-+]?[\d,]*\.?\d+$/.test(value.trim())) return value;
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
 export function downloadCsv(filename: string, rows: Array<Record<string, string | number>>): void {
   if (rows.length === 0) return;
   const headers = Object.keys(rows[0]);
-  const escape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const escape = (v: string | number) => `"${csvSafeCell(v).replace(/"/g, '""')}"`;
   const csv = [headers.map(escape).join(","), ...rows.map((r) => headers.map((h) => escape(r[h] ?? "")).join(","))].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { PageBody, PageHeader } from "@/components/shared/PageHeader";
 import { getModule, getTab } from "@/config/modules";
+import { PermissionGate } from "@/features/auth/components/PermissionGate";
 import { TabActions } from "@/features/modules/components/TabActions";
 import { ModuleTabs } from "./ModuleTabs";
 
@@ -24,7 +25,7 @@ export function ModulePage({
   const t = getTab(moduleKey, tab);
   if (!t) notFound();
   return (
-    <>
+    <PermissionGate permission={mod.permission}>
       <PageHeader
         title={t.title ?? t.label}
         description={t.description}
@@ -33,7 +34,7 @@ export function ModulePage({
         tabs={showTabs ? <ModuleTabs module={mod} active={tab} /> : undefined}
       />
       <PageBody>{children}</PageBody>
-    </>
+    </PermissionGate>
   );
 }
 

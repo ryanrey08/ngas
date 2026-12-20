@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Provider } from "react-redux";
 import { PersistGate } from "redux-persist/integration/react";
 import { sessionExpired } from "@/features/auth/authSlice";
@@ -8,7 +8,7 @@ import { loginUrl } from "@/features/auth/authUtils";
 import { configureApiClient } from "@/lib/axios";
 import { PERSIST_KEY, ROUTES } from "@/lib/constants";
 import { SplashScreen } from "@/components/shared/SplashScreen";
-import { makeStore } from "./index";
+import { AUTH_CHANNEL, makeStore } from "./index";
 
 /** Earlier builds persisted the signed-in user's profile in localStorage; remove it. */
 function removeLegacyAuthStorage() {
@@ -38,6 +38,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined") removeLegacyAuthStorage();
     return created;
   });
+
+  // Signed out in another tab: the cookie is already gone, so clear this tab's user data too
+  // (AuthGate then sends it to the login page).
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(AUTH_CHANNEL);
+    channel.onmessage = (event) => {
+      if (event.data === "signed-out" && store.getState().auth.isAuthenticated) store.dispatch(sessionExpired());
+    };
+    return () => channel.close();
+  }, [store]);
 
   return (
     <Provider store={store}>

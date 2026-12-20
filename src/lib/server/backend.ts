@@ -117,8 +117,8 @@ export async function callBackend(
   const headers = new Headers({ Accept: "application/json" });
   if (init.contentType) headers.set("Content-Type", init.contentType);
   if (init.token) headers.set("Authorization", `Bearer ${init.token}`);
-  const requestId = req.headers.get("x-request-id");
-  if (requestId && /^[A-Za-z0-9._-]{1,64}$/.test(requestId)) headers.set("X-Request-Id", requestId);
+  const requestId = safeRequestId(req.headers.get("x-request-id"));
+  if (requestId) headers.set("X-Request-Id", requestId);
   // Lets the backend rate-limit and audit per browser, not per proxy. Caddy replaces any value a
   // client sends with the real address, and the app only listens on the loopback behind it. The
   // backend only trusts X-Forwarded-For from private networks.
@@ -151,14 +151,55 @@ export function unreachable(error: "unavailable" | "timeout" | "not_configured")
 }
 
 /** Response headers worth passing back to the browser. */
-const PASS_HEADERS = ["content-type", "retry-after", "x-request-id", "location"];
+const PASS_HEADERS = ["content-type", "retry-after", "x-request-id"];
 
+/**
+ * Relays a backend response to the browser. Backend 5xx bodies are replaced with a generic
+ * problem+json (keeping only the request id for support), so a backend running with debug output
+ * on can never send stack traces, SQL or file paths to the browser. A redirect `Location` is passed
+ * only when it is a relative path, so internal backend URLs are not disclosed.
+ */
 export function relay(result: BackendResult, bodyOverride?: string | null): NextResponse {
   const headers = new Headers({ "Cache-Control": "no-store" });
   for (const h of PASS_HEADERS) {
     const v = result.headers.get(h);
     if (v) headers.set(h, v);
   }
+  const location = result.headers.get("location");
+  if (location && location.startsWith("/") && !location.startsWith("//")) headers.set("location", location);
+
+  if (result.status >= 500) {
+    const res = problem(result.status, "server_error", "An unexpected server error occurred.");
+    const requestId = safeRequestId(result.headers.get("x-request-id"));
+    if (requestId) res.headers.set("X-Request-Id", requestId);
+    const retryAfter = result.headers.get("retry-after");
+    if (retryAfter && /^\d{1,6}$/.test(retryAfter)) res.headers.set("Retry-After", retryAfter);
+    return res;
+  }
+
   const body = bodyOverride !== undefined ? bodyOverride : result.body;
   return new NextResponse(result.status === 204 ? null : body, { status: result.status, headers });
+}
+
+function safeRequestId(value: string | null): string | null {
+  return value && /^[A-Za-z0-9._-]{1,64}$/.test(value) ? value : null;
+}
+
+/**
+ * Largest request body the proxy forwards. The biggest legitimate upload is the Revised COA Excel
+ * import (`.xlsx`, at most 5 MB on the backend) plus multipart overhead.
+ */
+export const MAX_BODY_BYTES = 6 * 1024 * 1024;
+
+/**
+ * Reads the request body, refusing anything larger than {@link MAX_BODY_BYTES} before it is
+ * buffered (when Content-Length says so) and after (when it doesn't). Returns the 413 response to
+ * send instead, so an oversized body never reaches the backend.
+ */
+export async function readBody(req: NextRequest): Promise<ArrayBuffer | NextResponse> {
+  const tooLarge = () => problem(413, "payload_too_large", "The request is too large.");
+  const declared = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return tooLarge();
+  const body = await req.arrayBuffer();
+  return body.byteLength > MAX_BODY_BYTES ? tooLarge() : body;
 }

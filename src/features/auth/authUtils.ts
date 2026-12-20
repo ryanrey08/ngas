@@ -1,3 +1,4 @@
+import { isSafeInternalPath } from "@/lib/utils";
 import type { AuthUser, BackendPermission } from "./types";
 
 /** Display label for the user's roles, e.g. "Super Admin" or "Admin, Budget viewer". */
@@ -26,7 +27,7 @@ export function isInvalidCredentialsError(errors: Record<string, string[]> | und
 /** Builds the login URL that brings the user back to `from` after signing in. */
 export function loginUrl(from?: string | null, reason?: "expired"): string {
   const params = new URLSearchParams();
-  if (from && from.startsWith("/") && !from.startsWith("//") && !from.startsWith("/login")) params.set("from", from);
+  if (isSafeInternalPath(from) && !from.startsWith("/login")) params.set("from", from);
   if (reason) params.set("reason", reason);
   const qs = params.toString();
   return `/login${qs ? `?${qs}` : ""}`;
